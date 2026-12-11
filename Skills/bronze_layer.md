@@ -91,7 +91,8 @@ rows skipped:  750
 | File | Responsibility |
 |---|---|
 | `src/db/schema.sql` | `bronze.articles_raw` DDL |
-| `src/build/bronze.py` | `file_sha256`, `read_rows`, `load_articles`, `export_articles` |
+| `src/build/bronze.py` | `file_sha256`, `read_rows`, `load_articles` |
+| `src/build/queries_helpers.py` | `QUERIES` mapping (count/insert SQL) |
 | `src/cli.py` | `run` command (processes inbox or `--file`) |
 | `tests/test_bronze.py` | idempotency, lineage, header validation, full sample |
 | `tests/test_cli.py` | `seed` + `run` end-to-end |

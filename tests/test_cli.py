@@ -36,6 +36,7 @@ def test_run_command_ingests_sample(monkeypatch, tmp_path: Path) -> None:
 
     assert main(["seed"]) == 0
     assert main(["run"]) == 0
+    assert main(["silver"]) == 0
 
     connection = connect(Bucket(tmp_path / "bucket"), read_only=True)
     try:

@@ -1,0 +1,21 @@
+# Exercise-defined fixed conversion rates.
+#
+# The parser uses the symbol to detect the currency in the raw string and
+# multiply/divide to obtain USD. Values are strings so they load exactly into
+# Decimal (no binary float artifacts).
+#
+# Changing a rate here does not rewrite history: the rate used is stored per
+# ARR observation (fx_rate_used) in silver/gold.
+currencies:
+  USD:
+    symbol: "$"
+    multiply: "1"
+  EUR:
+    symbol: "€"
+    multiply: "1.1"
+  GBP:
+    symbol: "£"
+    multiply: "1.27"
+  JPY:
+    symbol: "¥"
+    divide: "150"

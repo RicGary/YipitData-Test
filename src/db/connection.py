@@ -1,5 +1,6 @@
 """DuckDB connection helpers."""
 
+import os
 from pathlib import Path
 
 import duckdb
@@ -34,3 +35,21 @@ def initialize_warehouse(paths=None):
     finally:
         connection.close()
     return paths
+
+
+def export_table(connection, table, path, order_by=None):
+    """Write a table to CSV through a temporary file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    if temporary.exists():
+        temporary.unlink()
+
+    query = f"SELECT * FROM {table}"
+    if order_by:
+        query += f" ORDER BY {order_by}"
+
+    target = temporary.as_posix().replace("'", "''")
+    connection.execute(
+        f"COPY ({query}) TO '{target}' (FORMAT CSV, HEADER, DELIMITER ',')"
+    )
+    os.replace(temporary, path)
