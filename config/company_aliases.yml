@@ -1,0 +1,33 @@
+# Raw article company names -> canonical metadata name.
+#
+# The target must exist in company_metadata.json (except AMBIGUOUS). Keys are
+# normalized (case/punctuation/legal suffix), so casing variants are fine.
+# Add new aliases here; no parser code change is needed.
+#
+# The special target AMBIGUOUS means "do not auto-link": the string names more
+# than one entity and must be reviewed manually.
+aliases:
+  "AWS": "Amazon Web Services"
+  "Amazon Web Services (AWS)": "Amazon Web Services"
+  "Azure": "Microsoft"
+  "Microsoft Azure": "Microsoft"
+  "DeepMind": "Google DeepMind"
+  "Google Deepmind": "Google DeepMind"
+  "Meta AI Research": "Meta AI"
+  "Facebook AI Research": "Meta AI"
+  "Nvidia": "NVIDIA"
+  "NVIDIA Corporation": "NVIDIA"
+  "Open AI": "OpenAI"
+  "OpenAI Inc.": "OpenAI"
+  "Databricks Inc.": "Databricks"
+  "Snowflake Inc.": "Snowflake"
+  "CloudFlare": "Cloudflare"
+  "Data Robot": "DataRobot"
+  "Mongo DB": "MongoDB"
+  "Palantir Technologies": "Palantir"
+  "Stripe Inc.": "Stripe"
+  "xAI": "SpaceX"
+  "SpaceXSI": "SpaceX"
+  # This could refer to SpaceX as a joke, so we mark it as AMBIGUOUS.
+  "The Boring Company / SpaceX": "AMBIGUOUS"
+  "xAI": "SpaceX"

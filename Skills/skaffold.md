@@ -36,20 +36,25 @@ Current layout (follow it; add folders only when they contain real code):
 .
 ├─ src/
 │  ├─ config.py          # Bucket + bucket_paths + load_yaml
-│  ├─ cli.py             # init / seed / run / info
+│  ├─ cli.py             # init / seed / run / silver / info
 │  ├─ build/
-│  │  └─ bronze.py       # raw ingestion + CSV export
+│  │  ├─ bronze.py       # raw ingestion + CSV export
+│  │  ├─ silver.py       # typed articles + full refresh
+│  │  └─ queries_helpers.py  # QUERIES mapping (build SQL)
 │  ├─ parsing/
 │  │  ├─ revenue.py      # revenue/ARR normalization
 │  │  ├─ dates.py        # date normalization + ambiguity flags
 │  │  ├─ categories.py   # 19 raw labels -> 7 canonical values
 │  │  └─ parsing_config.py  # shared statuses, months, grammar
+│  ├─ resolution/
+│  │  └─ company_matcher.py  # alias, normalized and fuzzy company matching
 │  └─ db/
 │     ├─ connection.py   # DuckDB connect / schema init
-│     └─ schema.sql      # schemas + tables (bronze.articles_raw)
+│     └─ schema.sql      # schemas + tables (bronze/silver)
 ├─ config/
 │  ├─ currencies.yml     # currency symbols + multiply/divide factors
-│  └─ categories.yml     # category taxonomy
+│  ├─ categories.yml     # category taxonomy
+│  └─ company_aliases.yml  # raw names -> canonical / AMBIGUOUS
 ├─ tests/
 │  ├─ test_bronze.py
 │  ├─ test_cli.py
@@ -57,7 +62,11 @@ Current layout (follow it; add folders only when they contain real code):
 │  ├─ test_db.py
 │  ├─ test_revenue.py
 │  ├─ test_dates.py
-│  └─ test_categories.py
+│  ├─ test_categories.py
+│  ├─ test_company_matcher.py
+│  └─ test_silver.py
+├─ docs/
+│  └─ RUNNING.md        # runbook: commands, tests, manual checks
 ├─ main.py               # entry point
 ├─ requirements.txt
 ├─ .gitignore
@@ -65,7 +74,9 @@ Current layout (follow it; add folders only when they contain real code):
 └─ Skills/
    ├─ skaffold.md        # umbrella skill
    ├─ bronze_layer.md    # stage skill
-   └─ parsing.md         # stage skill (revenue, dates, categories)
+   ├─ parsing.md         # stage skill (revenue, dates, categories)
+   ├─ company_resolution.md  # stage skill
+   └─ silver_layer.md    # stage skill
 ```
 
 Conventions:
@@ -87,11 +98,15 @@ Conventions:
   concrete requirement forces it.
 - **`pathlib` for paths.** No string concatenation of paths.
 - **snake_case**, short docstrings, pure functions where possible.
-- **SQL:** short DDL/statements may live in `.py`; anything longer belongs in a
-  `.sql` file next to the code that uses it.
+- **SQL:** DDL lives in `src/db/schema.sql`. Build statements live in
+  `src/build/queries_helpers.py` as a `QUERIES` dict (name → SQL). Dynamic
+  helpers such as `export_table` stay in `src/db/connection.py`.
 - **Config holds data, not behavior.** Rates, symbols, aliases, taxonomy and
   thresholds belong in `config/`. Statuses, regex and parsing rules live in
   `src/parsing/parsing_config.py` or the parser module.
+- **Parsing vs resolution.** `src/parsing/` is pure field normalization.
+  `src/resolution/` matches entities against reference data (metadata, aliases,
+  fuzzy score, ambiguity). Do not merge them.
 
 Commands:
 
@@ -228,20 +243,29 @@ Unknown values must not silently disappear: keep the raw value and a status.
 
 ### 5.4 Company resolution
 
+The resolver is `src/resolution/company_matcher.py`; aliases live in
+`config/company_aliases.yml`. Statuses: `EXACT`, `ALIAS`, `FUZZY`, `AMBIGUOUS`,
+`NOT_IN_METADATA`, `MISSING`.
+
 Order: exact canonical → alias map → normalized exact (lowercase, strip
 `Inc./Corp./Ltd.`, punctuation) → fuzzy (ratio ≥ 0.92, unique best, margin ≥ 0.05)
 → `NOT_IN_METADATA`.
 
 - `The Boring Company / SpaceX` is **AMBIGUOUS**; never auto-link.
+- Full sample: 665 `EXACT`, 63 `ALIAS`, 3 `AMBIGUOUS`, 19
+  `NOT_IN_METADATA`.
 - Known aliases: `AWS`, `Amazon Web Services (AWS)` → Amazon Web Services;
   `Azure`, `Microsoft Azure` → Microsoft; `DeepMind`, `Google Deepmind` → Google
   DeepMind; `Meta AI Research`, `Facebook AI Research` → Meta AI; `Nvidia`,
   `NVIDIA Corporation` → NVIDIA; `Open AI`, `OpenAI Inc.` → OpenAI;
   `Databricks Inc.`, `Snowflake Inc.`, `CloudFlare`, `Data Robot`, `Mongo DB`,
   `Palantir Technologies`, `Stripe Inc.` → canonical form.
-- Companies absent from metadata (`Cohere`, `xAI`, `Mistral AI`, `Perplexity AI`,
+- Companies absent from metadata (`Cohere`, `Mistral AI`, `Perplexity AI`,
   `Hugging Face`) are kept as dim rows with `is_in_metadata = false` and NULL
   metadata fields; they are listed in the unmatched report.
+- `xAI` (absorbed by SpaceX in Feb 2026) and `SpaceXSI` roll up to SpaceX by
+  current corporate structure; the sample articles are 2020-2024, so this is a
+  deliberate rollup, not an as-of-date identity.
 - Never drop articles because metadata is missing.
 
 ### 5.5 Metadata caveats
@@ -266,8 +290,8 @@ Order: exact canonical → alias map → normalized exact (lowercase, strip
   111 numeric `/`; 106 ambiguous rows; 0 missing.
 - Categories: 161 AI_ML, 131 DATA_ANALYTICS, 124 FINTECH, 119 CLOUD,
   104 CYBERSECURITY, 77 SOFTWARE, 34 SAAS.
-- Companies: 46 raw names; 21 in metadata; 25 non-exact (20 alias variants / 60
-  rows + 5 absent / 25 rows = 85 rows).
+- Companies: 46 raw names; 21 in metadata; 25 non-exact (21 alias variants /
+  66 rows + 4 absent / 19 rows = 85 rows).
 - Empty `author` 204; empty `word_count` 69; `summary`/`url` complete.
 - CSV is UTF-8 without BOM; use `utf-8-sig` defensively.
 
@@ -306,11 +330,15 @@ Order: exact canonical → alias map → normalized exact (lowercase, strip
 - `src/config.py`: `Bucket` + `bucket_paths()` + `load_yaml()`;
   `YIPIT_BUCKET` support.
 - `config/currencies.yml`: currency symbols and USD multiply/divide factors.
-- `src/cli.py`: `init`, `seed`, `run`, `info`.
-- `src/db/connection.py`: `connect`, `init_schemas`, `initialize_warehouse`.
-- `src/db/schema.sql`: `bronze`, `silver`, `gold` schemas + `bronze.articles_raw`.
-- `src/build/bronze.py`: `file_sha256`, `read_rows`, `load_articles`,
-  `export_articles`.
+- `src/cli.py`: `init`, `seed`, `run`, `silver`, `info`.
+- `src/db/connection.py`: `connect`, `init_schemas`, `initialize_warehouse`,
+  `export_table`.
+- `src/db/schema.sql`: `bronze`, `silver`, `gold` schemas +
+  `bronze.articles_raw` + `silver.articles`.
+- `src/build/bronze.py`: `file_sha256`, `read_rows`, `load_articles`.
+- `src/build/silver.py`: `build_silver`, latest-version dedupe, full refresh,
+  CSV export.
+- `src/build/queries_helpers.py`: `QUERIES` mapping for bronze/silver SQL.
 - `src/parsing/revenue.py`: `parse_revenue` + `Revenue` (statuses, currencies,
   ranges, half-up rounding).
 - `src/parsing/dates.py`: `parse_date` + `ParsedDate` (families, feasibility
@@ -319,14 +347,18 @@ Order: exact canonical → alias map → normalized exact (lowercase, strip
   regex patterns.
 - `src/parsing/categories.py`: `parse_category` + `ParsedCategory`; mapping
   loaded from `config/categories.yml`.
+- `src/resolution/company_matcher.py`: `CompanyResolver`, `CompanyMatch`, metadata
+  loader with `issues`; aliases from `config/company_aliases.yml`.
 - Bucket created with sample CSV in `landing/inbox` and metadata in `reference`;
   `bronze.articles_raw` loaded (750 rows) and exported to
-  `bronze/articles_raw.csv`.
-- 134 tests passing.
+  `bronze/articles_raw.csv`; `silver.articles` built and exported to
+  `silver/articles.csv`.
+- 177 tests passing.
 - **Implemented:** bronze layer (see `Skills/bronze_layer.md`); revenue, date
-  and category parsers (see `Skills/parsing.md`).
-- **Not implemented yet:** company resolution, silver/gold tables and builders,
-  quality checks, Airflow, Docker, semantic search, dashboard.
+  and category parsers (see `Skills/parsing.md`); company resolution (see
+  `Skills/company_resolution.md`); silver layer (see `Skills/silver_layer.md`).
+- **Not implemented yet:** gold tables/builders, quality checks, Airflow,
+  Docker, semantic search, dashboard.
 
 ---
 
@@ -348,13 +380,12 @@ Done — see `Skills/bronze_layer.md`.
 
 ### 10.2 Parsers
 
-Done: revenue, dates and categories (`Skills/parsing.md`). Next: company
-resolution, then silver.
+Done: revenue, dates and categories (`Skills/parsing.md`); company resolution
+(`Skills/company_resolution.md`); silver (`Skills/silver_layer.md`). Next: gold.
 
 ### 10.3 Silver
 
-Add `silver.articles` DDL and `src/build/silver.py`: dedupe by `article_id`,
-apply parsers, attach statuses, preserve raw values. Export CSV.
+Done — see `Skills/silver_layer.md`.
 
 ### 10.4 Gold
 

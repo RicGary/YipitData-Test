@@ -9,7 +9,10 @@ import shutil
 import sys
 from pathlib import Path
 
+import duckdb
+
 from src.build.bronze import load_articles
+from src.build.silver import build_silver
 from src.config import SAMPLES_DIR, bucket_paths
 from src.db.connection import connect, initialize_warehouse
 
@@ -41,12 +44,21 @@ def cmd_seed(args):
     return 0
 
 
+def _database_error(error):
+    print(f"error: {error}", file=sys.stderr)
+    print(
+        "hint: DuckDB is single-writer; disconnect DBeaver (or any other "
+        "process holding the database) and retry.",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def cmd_run(args):
     paths = bucket_paths().ensure()
     files = [Path(args.file)] if args.file else sorted(paths.inbox.glob("*.csv"))
     if not files:
         print(f"no CSV files found in {paths.inbox}")
-        return 0
 
     for path in files:
         try:
@@ -54,6 +66,8 @@ def cmd_run(args):
         except (FileNotFoundError, ValueError) as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
+        except duckdb.Error as error:
+            return _database_error(error)
 
         print(f"file:          {result['file'].name}")
         print(f"rows read:     {result['rows_read']}")
@@ -61,6 +75,31 @@ def cmd_run(args):
         print(f"rows skipped:  {result['rows_skipped']}")
         print(f"export:        {result['export_path']}")
         print(f"run id:        {result['run_id']}")
+
+    try:
+        silver = build_silver(paths)
+    except (FileNotFoundError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except duckdb.Error as error:
+        return _database_error(error)
+
+    print(f"silver rows:   {silver['rows']}")
+    print(f"silver export: {silver['export_path']}")
+    return 0
+
+
+def cmd_silver(_):
+    try:
+        result = build_silver()
+    except (FileNotFoundError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except duckdb.Error as error:
+        return _database_error(error)
+
+    print(f"silver rows:   {result['rows']}")
+    print(f"silver export: {result['export_path']}")
     return 0
 
 
@@ -112,12 +151,17 @@ def build_parser():
     seed_parser.set_defaults(func=cmd_seed)
 
     run_parser = subparsers.add_parser(
-        "run", help="ingest inbox CSVs into bronze and export the table"
+        "run", help="ingest inbox CSVs into bronze, then build silver"
     )
     run_parser.add_argument(
         "--file", help="process a specific CSV file instead of the inbox"
     )
     run_parser.set_defaults(func=cmd_run)
+
+    silver_parser = subparsers.add_parser(
+        "silver", help="rebuild silver.articles from the existing bronze data"
+    )
+    silver_parser.set_defaults(func=cmd_silver)
 
     info_parser = subparsers.add_parser(
         "info", help="show bucket paths, warehouse status and inbox files"
