@@ -105,7 +105,7 @@ def load_articles(path, paths=None):
         before = connection.execute(
             "SELECT count(*) FROM bronze.articles_raw WHERE file_hash = ?",
             [file_hash],
-        ).fetchone()[0]
+        ).fetchall()[0][0]
 
         payload = [
             (
@@ -134,7 +134,7 @@ def load_articles(path, paths=None):
         after = connection.execute(
             "SELECT count(*) FROM bronze.articles_raw WHERE file_hash = ?",
             [file_hash],
-        ).fetchone()[0]
+        ).fetchall()[0][0]
 
         export_path = paths.bronze / "articles_raw.csv"
         export_articles(connection, export_path)

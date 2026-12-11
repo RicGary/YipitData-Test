@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from src.cli import main
-from src.config import SAMPLES_DIR, Bucket
+from src.config import Bucket, SAMPLES_DIR
 from src.db.connection import connect
 
 

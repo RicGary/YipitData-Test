@@ -113,6 +113,10 @@ export:        D:\Temp\YipitDataBucket\bronze\articles_raw.csv
 run id:        ...
 ```
 
+The full table is also exported to
+`D:\Temp\YipitDataBucket\bronze\articles_raw.csv`, which can be opened in
+Excel/VS Code.
+
 ## Tests
 
 ```powershell
