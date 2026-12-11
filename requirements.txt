@@ -1,5 +1,6 @@
 # Runtime dependencies
 duckdb==2.0.1
+PyYAML==6.0.4
 
 # Test dependency
 pytest==9.2.0

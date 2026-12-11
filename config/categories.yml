@@ -1,0 +1,29 @@
+# Raw category labels -> canonical taxonomy.
+# The source has 19 labels; the project uses 7 canonical values.
+categories:
+  AI_ML:
+    - "Artificial Intelligence"
+    - "AI/ML"
+    - "AI & ML"
+    - "Machine Learning"
+  DATA_ANALYTICS:
+    - "Big Data"
+    - "Analytics"
+    - "Data Analytics"
+  FINTECH:
+    - "Financial Technology"
+    - "FinTech"
+    - "Finance"
+  CLOUD:
+    - "Cloud Computing"
+    - "Cloud"
+    - "Cloud Services"
+  CYBERSECURITY:
+    - "Cybersecurity"
+    - "InfoSec"
+    - "Security"
+  SOFTWARE:
+    - "Software"
+    - "Enterprise Software"
+  SAAS:
+    - "SaaS"

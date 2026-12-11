@@ -8,10 +8,13 @@ environment variable and defaults to ``D:\\Temp\\YipitDataBucket``.
 import os
 from pathlib import Path
 
+import yaml
+
 BUCKET_ENV_VAR = "YIPIT_BUCKET"
 DEFAULT_BUCKET_ROOT = r"D:\Temp\YipitDataBucket"
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_DIR = PROJECT_ROOT / "config"
 SAMPLES_DIR = PROJECT_ROOT / "Samples"
 
 
@@ -51,3 +54,9 @@ class Bucket:
 
 def bucket_paths(root=None):
     return Bucket(root)
+
+
+def load_yaml(name):
+    """Load a YAML file from the repository ``config/`` directory."""
+    with (CONFIG_DIR / name).open("r", encoding="utf-8") as handle:
+        return yaml.safe_load(handle) or {}

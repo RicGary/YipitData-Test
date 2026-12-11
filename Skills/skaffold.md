@@ -35,25 +35,37 @@ Current layout (follow it; add folders only when they contain real code):
 ```
 .
 ├─ src/
-│  ├─ config.py          # Bucket class + bucket_paths()
+│  ├─ config.py          # Bucket + bucket_paths + load_yaml
 │  ├─ cli.py             # init / seed / run / info
 │  ├─ build/
 │  │  └─ bronze.py       # raw ingestion + CSV export
+│  ├─ parsing/
+│  │  ├─ revenue.py      # revenue/ARR normalization
+│  │  ├─ dates.py        # date normalization + ambiguity flags
+│  │  ├─ categories.py   # 19 raw labels -> 7 canonical values
+│  │  └─ parsing_config.py  # shared statuses, months, grammar
 │  └─ db/
 │     ├─ connection.py   # DuckDB connect / schema init
 │     └─ schema.sql      # schemas + tables (bronze.articles_raw)
+├─ config/
+│  ├─ currencies.yml     # currency symbols + multiply/divide factors
+│  └─ categories.yml     # category taxonomy
 ├─ tests/
 │  ├─ test_bronze.py
 │  ├─ test_cli.py
 │  ├─ test_config.py
-│  └─ test_db.py
+│  ├─ test_db.py
+│  ├─ test_revenue.py
+│  ├─ test_dates.py
+│  └─ test_categories.py
 ├─ main.py               # entry point
 ├─ requirements.txt
 ├─ .gitignore
 ├─ README.md
 └─ Skills/
    ├─ skaffold.md        # umbrella skill
-   └─ bronze_layer.md    # stage skill
+   ├─ bronze_layer.md    # stage skill
+   └─ parsing.md         # stage skill (revenue, dates, categories)
 ```
 
 Conventions:
@@ -77,6 +89,9 @@ Conventions:
 - **snake_case**, short docstrings, pure functions where possible.
 - **SQL:** short DDL/statements may live in `.py`; anything longer belongs in a
   `.sql` file next to the code that uses it.
+- **Config holds data, not behavior.** Rates, symbols, aliases, taxonomy and
+  thresholds belong in `config/`. Statuses, regex and parsing rules live in
+  `src/parsing/parsing_config.py` or the parser module.
 
 Commands:
 
@@ -167,7 +182,8 @@ Statuses: `VALID`, `MISSING` (empty), `NOT_AVAILABLE` (`N/A`),
 
 Rules:
 
-- Currencies: `$` (USD), `€` (EUR × 1.1), `£` (GBP × 1.27), `¥` (JPY ÷ 150).
+- Currencies and rates come from `config/currencies.yml` (defaults: `$` USD,
+  `€` EUR × 1.1, `£` GBP × 1.27, `¥` JPY ÷ 150); unknown codes fail.
 - Ranges (`$10M - $20M`): parse both ends, convert, take the midpoint.
 - Formats: `5.2B`, `$5,200,000,000`, `5.2 billion`, `500M USD`, `1215.0M USD`.
 - **Suffix trap:** `75000.0M USD` = 75,000 million = **$75B**, not $75M.
@@ -184,13 +200,19 @@ Rules:
 - Store `DATE`, not timestamp (avoids timezone drift on `...T00:00:00Z`).
 - Families: ISO, ISO with `Z`, `DD Mon YYYY`, `Month DD, YYYY`, numeric `-`,
   numeric `/`.
-- Ambiguous numeric dates: `-` → `D-M-Y` (EU), `/` → `M-D-Y` (US). This is backed
-  by the corpus: 63 rows only valid as D-M-Y, 88 only valid as M-D-Y.
+- Ambiguous numeric dates resolve in two steps: feasibility first (first
+  component > 12 → D-M-Y; second > 12 → M-D-Y), then separator convention when
+  both are ≤ 12 (`-` → D-M-Y, `/` → M-D-Y). Dash dates can be M-D-Y too
+  (`01-23-2023`).
 - Flag `date_was_ambiguous` when both components are ≤ 12 (106 rows).
-- Do **not** use `dateutil` guessing; use explicit `strptime` formats.
+- Do **not** use `dateutil` or locale-dependent `%b`/`%B`; use explicit regex
+  and an English month map.
 - Derive year, quarter, month; invalid dates → `NULL` + status.
 
 ### 5.3 Categories — 19 raw values → 7 canonical
+
+The mapping lives in `config/categories.yml`; the parser is
+`src/parsing/categories.py`.
 
 | Canonical | Raw |
 |---|---|
@@ -281,19 +303,30 @@ Order: exact canonical → alias map → normalized exact (lowercase, strip
 
 ## 9. Current state
 
-- `src/config.py`: `Bucket` + `bucket_paths()`; `YIPIT_BUCKET` support.
+- `src/config.py`: `Bucket` + `bucket_paths()` + `load_yaml()`;
+  `YIPIT_BUCKET` support.
+- `config/currencies.yml`: currency symbols and USD multiply/divide factors.
 - `src/cli.py`: `init`, `seed`, `run`, `info`.
 - `src/db/connection.py`: `connect`, `init_schemas`, `initialize_warehouse`.
 - `src/db/schema.sql`: `bronze`, `silver`, `gold` schemas + `bronze.articles_raw`.
 - `src/build/bronze.py`: `file_sha256`, `read_rows`, `load_articles`,
   `export_articles`.
+- `src/parsing/revenue.py`: `parse_revenue` + `Revenue` (statuses, currencies,
+  ranges, half-up rounding).
+- `src/parsing/dates.py`: `parse_date` + `ParsedDate` (families, feasibility
+  first, ambiguity flag, locale-independent month map).
+- `src/parsing/parsing_config.py`: shared statuses, `MONTHS`, `MULTIPLIERS`,
+  regex patterns.
+- `src/parsing/categories.py`: `parse_category` + `ParsedCategory`; mapping
+  loaded from `config/categories.yml`.
 - Bucket created with sample CSV in `landing/inbox` and metadata in `reference`;
   `bronze.articles_raw` loaded (750 rows) and exported to
   `bronze/articles_raw.csv`.
-- 10 tests passing.
-- **Implemented:** bronze layer (see `Skills/bronze_layer.md`).
-- **Not implemented yet:** parsers, silver/gold tables and builders, quality
-  checks, Airflow, Docker, semantic search, dashboard.
+- 134 tests passing.
+- **Implemented:** bronze layer (see `Skills/bronze_layer.md`); revenue, date
+  and category parsers (see `Skills/parsing.md`).
+- **Not implemented yet:** company resolution, silver/gold tables and builders,
+  quality checks, Airflow, Docker, semantic search, dashboard.
 
 ---
 
@@ -315,10 +348,8 @@ Done — see `Skills/bronze_layer.md`.
 
 ### 10.2 Parsers
 
-Create `src/parsing/` only when the first parser exists. Start with
-`src/parsing/revenue.py`, one public function returning a small result (status,
-usd, currency, fx, range data). Add `tests/test_revenue.py` with the real cases.
-Repeat for dates and categories.
+Done: revenue, dates and categories (`Skills/parsing.md`). Next: company
+resolution, then silver.
 
 ### 10.3 Silver
 
