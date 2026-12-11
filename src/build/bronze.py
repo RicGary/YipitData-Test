@@ -30,16 +30,18 @@ EXPECTED_COLUMNS = (
 )
 
 INSERT_SQL = """
-INSERT INTO bronze.articles_raw (
+INSERT INTO bronze.articles_raw 
+(
     article_id, title, company_name, published_date, category, revenue,
     summary, url, author, word_count,
     source_file, file_hash, source_row, ingested_at, run_id, pipeline_version
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) 
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
 """
 
-
 def file_sha256(path):
+    """Compute the SHA-256 hash of a file, this is the fingerprint used for idempotency"""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
@@ -54,6 +56,7 @@ def read_rows(path):
         fieldnames = tuple(reader.fieldnames or ())
         missing = [column for column in EXPECTED_COLUMNS if column not in fieldnames]
         extra = [column for column in fieldnames if column not in EXPECTED_COLUMNS]
+        
         if missing or extra:
             raise ValueError(
                 f"{path.name}: unexpected columns; missing={missing}, extra={extra}"
