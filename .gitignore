@@ -1,0 +1,13 @@
+/Obsidian/YipitData - Documentation/Personal
+/Samples
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Local data
+*.duckdb
+*.duckdb.wal
+.env

@@ -1,0 +1,53 @@
+"""Paths and configuration shared by the pipeline.
+
+The data lake lives outside the repository so that generated artifacts do not
+pollute the source tree. Its root is controlled by the ``YIPIT_BUCKET``
+environment variable and defaults to ``D:\\Temp\\YipitDataBucket``.
+"""
+
+import os
+from pathlib import Path
+
+BUCKET_ENV_VAR = "YIPIT_BUCKET"
+DEFAULT_BUCKET_ROOT = r"D:\Temp\YipitDataBucket"
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SAMPLES_DIR = PROJECT_ROOT / "Samples"
+
+
+class Bucket:
+    """Resolved locations inside the data bucket."""
+
+    def __init__(self, root=None):
+        raw_root = root or os.environ.get(BUCKET_ENV_VAR, DEFAULT_BUCKET_ROOT)
+        self.root = Path(raw_root).expanduser().resolve()
+        self.landing = self.root / "landing"
+        self.inbox = self.landing / "inbox"
+        self.reference = self.root / "reference"
+        self.bronze = self.root / "bronze"
+        self.silver = self.root / "silver"
+        self.gold = self.root / "gold"
+        self.warehouse = self.root / "warehouse"
+        self.duckdb_path = self.warehouse / "tech_news.duckdb"
+
+    def directories(self):
+        return (
+            self.root,
+            self.landing,
+            self.inbox,
+            self.reference,
+            self.bronze,
+            self.silver,
+            self.gold,
+            self.warehouse,
+        )
+
+    def ensure(self):
+        """Create every bucket directory if needed."""
+        for directory in self.directories():
+            directory.mkdir(parents=True, exist_ok=True)
+        return self
+
+
+def bucket_paths(root=None):
+    return Bucket(root)

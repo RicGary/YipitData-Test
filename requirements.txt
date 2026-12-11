@@ -1,0 +1,5 @@
+# Runtime dependencies
+duckdb==2.0.1
+
+# Test dependency
+pytest==9.2.0
