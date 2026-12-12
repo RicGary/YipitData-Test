@@ -1,6 +1,8 @@
 # Runtime dependencies
 duckdb==2.0.1
 PyYAML==6.0.4
+# Embeddings for ai_articles_enriched.csv (all-MiniLM-L6-v2 via ONNX, Python 3.13)
+fastembed==0.9.1
 
 # Test dependency
 pytest==9.2.0

@@ -7,7 +7,9 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 
 ## Required (non-bonus)
 
-- [ ] **`ai_articles_enriched.csv`** with the required columns.
+- [x] **`ai_articles_enriched.csv`** with the required columns. Written to
+  `gold/ai_articles_enriched.csv` by `python main.py export-ai` (129 rows on the
+  real bucket). Embedding: all-MiniLM-L6-v2 via fastembed, on `title + summary`.
   - Filter: `(category = 'AI_ML' OR industry_std = 'AI_ML')`
     AND `published_date` in 2022–2024
     AND `arr_usd > 50_000_000`.
@@ -16,8 +18,11 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
     employee_count, is_public, stock_ticker, company_age,
     company_size_category, embedding`.
   - `embedding` is required in the CSV (semantic search itself is bonus).
-- [ ] **AI filter** as code (function/CLI/view) — currently no AI-specific
-  filter exists.
+- [x] **AI filter** as code: view `gold.v_ai_articles` (ARR > $50M, 2022–2024,
+  AI by category or industry). Tested with boundary cases.
+  - Decision: keep OR, as required by the PDF (section 3). Articles like
+    ART0029 (NVIDIA, category DATA_ANALYTICS, industry AI/ML) enter via industry.
+  - [x] Export to `ai_articles_enriched.csv` (part 2, with `embedding`).
 - [ ] **Industry filter** as function/CLI/view — metadata `industry` is in
   `gold.dim_company`, but there is no convenience filter.
 - [x] **One CSV per modeled table.**
@@ -39,8 +44,9 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
   changes, local → cloud path.
 - [!] **README**: has install/run/tests, but still needs system requirements and
   usage/query examples in the README itself (currently in `docs/RUNNING.md`).
-- [ ] **`requirements.txt` bonus dependencies** (`numpy`,
-  `sentence-transformers` or equivalent) — pending the embedding stage.
+- [x] **`requirements.txt` embedding dependency**: `fastembed==0.9.1` (ONNX,
+  no PyTorch). Requires Python 3.13: onnxruntime has no wheel for 3.15 yet.
+  `numpy` not added (not used).
 - [ ] **Test coverage measurement** (`pytest --cov` or equivalent).
 - [!] **Generated CSVs as deliverables:** currently in
   `D:\Temp\YipitDataBucket`, outside the repo. Decide whether to copy the
@@ -95,15 +101,14 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 - [x] `ops.load` + `create_key`/`update_key` + `ops.article_log.last_modified`.
 - [x] `landing/inbox → processing → archive` lifecycle; invalid files to
   `failed/` with `.error.txt`.
-- [x] Tests: 193 passing.
+- [x] Tests: 197 passing.
 
 ---
 
 ## Next steps
 
-1. Implement `ai_articles_enriched.csv` + embeddings.
-2. Write `docs/DATA_ARCHITECTURE.md`.
-3. README final pass (system requirements, usage examples), requirements,
+1. Write `docs/DATA_ARCHITECTURE.md`.
+2. README final pass (system requirements, usage examples), requirements,
    coverage measurement, CSV deliverables decision.
 4. Bonus: semantic search / hybrid / top similar; optional Docker/Airflow/
    dashboard (not required by the PDF).
@@ -117,7 +122,8 @@ python -m pytest -q
 python main.py run
 ```
 
-Last verified: 2026-12-12 — `python -m pytest -q` → **193 passed**.
+Last verified: 2026-12-12 — `python -m pytest -q` → **197 passed**.
+After `python main.py run`, also run `python main.py export-ai` (loads the model).
 
 Expected baseline (sample + current test batches may change totals):
 193 tests, bronze/silver 750 sample rows, gold 25 companies / 558 facts,

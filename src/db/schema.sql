@@ -176,6 +176,22 @@ CREATE TABLE IF NOT EXISTS gold.fact_arr_observation (
     update_key     BIGINT
 );
 
+-- AI filter for the enriched export: ARR above $50M, published in 2022-2024, and
+-- AI by article category or by company industry. Ambiguous companies have no
+-- company_key and are left out because they cannot be attributed.
+CREATE OR REPLACE VIEW gold.v_ai_articles AS
+SELECT
+    a.article_id, a.title, c.company_name, a.published_date, a.category,
+    f.arr_usd, a.summary, a.url, c.industry, c.founded_year, c.headquarters,
+    c.employee_count, c.is_public, c.stock_ticker, a.company_age,
+    c.company_size_category
+FROM gold.fact_arr_observation f
+JOIN gold.dim_article a ON a.article_id = f.article_id
+JOIN gold.dim_company c ON c.company_key = f.company_key
+WHERE (a.category = 'AI_ML' OR c.industry_std = 'AI_ML')
+  AND a.published_date BETWEEN DATE '2022-01-01' AND DATE '2024-12-31'
+  AND f.arr_usd > 50000000;
+
 -- If this is more often use, materializing these views as tables could improve performance.
 CREATE OR REPLACE VIEW gold.v_latest_arr_per_company AS
 WITH ranked AS (

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import duckdb
 
+from src.build.ai_export import export_ai_articles
 from src.build.bronze import load_articles
 from src.build.gold import build_gold
 from src.build.silver import build_silver
@@ -191,6 +192,16 @@ def cmd_gold(args):
     return 0
 
 
+def cmd_export_ai(_):
+    try:
+        result = export_ai_articles()
+    except duckdb.Error as error:
+        return _database_error(error)
+
+    print(f"ai export:      {result['rows']} article(s) -> {result['path']}")
+    return 0
+
+
 def cmd_silver(args):
     mode = "full" if args.full else "incremental"
     try:
@@ -286,6 +297,12 @@ def build_parser():
         help="rebuild the whole gold model instead of incrementally",
     )
     gold_parser.set_defaults(func=cmd_gold)
+
+    export_ai_parser = subparsers.add_parser(
+        "export-ai",
+        help="write gold/ai_articles_enriched.csv with embeddings (loads the model)",
+    )
+    export_ai_parser.set_defaults(func=cmd_export_ai)
 
     info_parser = subparsers.add_parser(
         "info", help="show bucket paths, warehouse status and inbox files"

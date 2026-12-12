@@ -227,6 +227,37 @@ def test_latest_and_quarterly_views(gold_bucket) -> None:
     )[0][0] == 0
 
 
+def test_ai_articles_filter(tmp_path: Path) -> None:
+    bucket = Bucket(tmp_path / "bucket").ensure()
+    batch = bucket.inbox / "batch.csv"
+    rows = [
+        # (id, category, company, published, revenue)
+        ("AI_CATEGORY", "AI/ML", "Anthropic", "2023-01-01", "$100.0M"),
+        ("AI_INDUSTRY", "Analytics", "SpaceX", "2023-03-01", "$100.0M"),
+        ("AI_BOUNDARY_END", "AI/ML", "Anthropic", "2024-12-31", "$100.0M"),
+        ("TOO_OLD", "AI/ML", "Anthropic", "2021-06-01", "$100.0M"),
+        ("TOO_NEW", "AI/ML", "Anthropic", "2025-01-01", "$100.0M"),
+        ("ARR_NOT_ABOVE_50M", "AI/ML", "Anthropic", "2023-01-01", "$50.0M"),
+        ("NOT_AI", "FinTech", "Stripe", "2023-01-01", "$100.0M"),
+    ]
+    write_batch(
+        batch,
+        [
+            [article_id, f"Title {article_id}", company, published, category,
+             revenue, "Summary", f"https://example.com/{article_id}", "John", str(i)]
+            for i, (article_id, category, company, published, revenue)
+            in enumerate(rows, start=1)
+        ],
+    )
+    load_articles(batch, bucket)
+    meta = SAMPLES_DIR / "company_metadata.json"
+    build_silver(bucket, metadata_path=meta)
+    build_gold(bucket, metadata_path=meta)
+
+    found = fetch(bucket, "SELECT article_id FROM gold.v_ai_articles")
+    assert sorted(found) == [("AI_BOUNDARY_END",), ("AI_CATEGORY",), ("AI_INDUSTRY",)]
+
+
 def test_unmatched_companies(gold_bucket) -> None:
     bucket, _ = gold_bucket
 
