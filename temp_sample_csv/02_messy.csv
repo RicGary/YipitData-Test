@@ -1,0 +1,6 @@
+article_id,title,company_name,published_date,category,revenue,summary,url,author,word_count
+ART9004,Cohere range,Cohere,2023-06-01,Machine Learning,$90.2M - $99.8M,Range,https://example.com/9004,John,400
+ART9005,Ambiguous company,The Boring Company / SpaceX,2023-07-15,Quantum Computing,Not disclosed,Unknown category,https://example.com/9005,Jane,300
+ART9006,AWS huge suffix,AWS,2023-08-20,Cloud Services,75000.0M USD,75B trap,https://example.com/9006,Sam,800
+ART9007,Invalid date,Anthropic,2023-02-30,FinTech,$1.2B,Invalid date,https://example.com/9007,John,200
+ART9008,Bad revenue format,Mistral AI,2023-09-10,AI & ML,€1.254.545.455,Dots as thousands,https://example.com/9008,Jane,250

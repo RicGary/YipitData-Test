@@ -16,6 +16,139 @@ def write_batch(path, rows):
         writer.writerows(rows)
 
 
+def test_incremental_silver_updates_only_changed(tmp_path: Path) -> None:
+    bucket = Bucket(tmp_path / "bucket").ensure()
+
+    first_batch = bucket.inbox / "batch1.csv"
+    write_batch(
+        first_batch,
+        [
+            [
+                "ART0001",
+                "Title A",
+                "OpenAI",
+                "2023-01-01",
+                "AI/ML",
+                "$100.0M",
+                "Summary A",
+                "https://example.com/1",
+                "John",
+                "100",
+            ],
+            [
+                "ART0002",
+                "Title B",
+                "Microsoft",
+                "2023-02-01",
+                "Cloud",
+                "N/A",
+                "Summary B",
+                "https://example.com/2",
+                "Jane",
+                "200",
+            ],
+        ],
+    )
+    load_articles(first_batch, bucket)
+
+    first = build_silver(
+        bucket, metadata_path=SAMPLES_DIR / "company_metadata.json"
+    )
+    assert first["rows"] == 2
+    assert first["changed"] == 2
+
+    second_batch = bucket.inbox / "batch2.csv"
+    write_batch(
+        second_batch,
+        [
+            [
+                "ART0001",
+                "Title A corrected",
+                "OpenAI",
+                "2023-01-01",
+                "AI/ML",
+                "$500.0M",
+                "Summary A2",
+                "https://example.com/1",
+                "John",
+                "300",
+            ],
+            [
+                "ART0003",
+                "Title C",
+                "SpaceX",
+                "2024-05-01",
+                "AI/ML",
+                "$1.0B",
+                "Summary C",
+                "https://example.com/3",
+                "Sam",
+                "400",
+            ],
+        ],
+    )
+    load_articles(second_batch, bucket)
+
+    second = build_silver(
+        bucket, metadata_path=SAMPLES_DIR / "company_metadata.json"
+    )
+    assert second["changed"] == 2
+    assert second["rows"] == 3
+    assert second["arr_valid"] == 2
+
+    connection = connect(bucket, read_only=True)
+    try:
+        rows = dict(
+            connection.execute(
+                "SELECT article_id, arr_usd FROM silver.articles"
+            ).fetchall()
+        )
+        keys = dict(
+            (
+                row[0],
+                (row[1], row[2]),
+            )
+            for row in connection.execute(
+                "SELECT article_id, create_key, update_key FROM silver.articles"
+            ).fetchall()
+        )
+        log_keys = dict(
+            (
+                row[0],
+                (row[1], row[2]),
+            )
+            for row in connection.execute(
+                "SELECT article_id, create_key, update_key FROM ops.article_log"
+            ).fetchall()
+        )
+    finally:
+        connection.close()
+
+    assert rows == {
+        "ART0001": 500_000_000,
+        "ART0002": None,
+        "ART0003": 1_000_000_000,
+    }
+    assert keys == {
+        "ART0001": (1, 2),
+        "ART0002": (1, 0),
+        "ART0003": (2, 0),
+    }
+    assert log_keys == keys
+
+    third = build_silver(
+        bucket, metadata_path=SAMPLES_DIR / "company_metadata.json"
+    )
+    assert third["changed"] == 0
+    assert third["rows"] == 3
+
+    full = build_silver(
+        bucket, metadata_path=SAMPLES_DIR / "company_metadata.json", mode="full"
+    )
+    assert full["changed"] == 3
+    assert full["rows"] == 3
+
+
 def test_build_silver_types_and_flags(tmp_path: Path) -> None:
     bucket = Bucket(tmp_path / "bucket").ensure()
     source = bucket.inbox / "batch.csv"
@@ -84,32 +217,49 @@ def test_build_silver_types_and_flags(tmp_path: Path) -> None:
     connection = connect(bucket, read_only=True)
     try:
         first = connection.execute(
-            "SELECT company_name, company_match_status, company_is_in_metadata, "
-            "published_date, published_year, published_quarter, published_month, "
-            "date_parse_status, date_was_ambiguous, date_format, category, "
-            "category_parse_status, arr_parse_status, arr_usd, currency, fx_rate, "
-            "is_range, range_low_usd, range_high_usd, word_count "
-            "FROM silver.articles WHERE article_id = 'ART0001'"
+            "SELECT s.company_name, q.company_match_status, "
+            "q.company_is_in_metadata, s.published_date, "
+            "EXTRACT(YEAR FROM s.published_date), "
+            "EXTRACT(QUARTER FROM s.published_date), "
+            "EXTRACT(MONTH FROM s.published_date), q.date_parse_status, "
+            "q.date_was_ambiguous, q.date_format, s.category, "
+            "q.category_parse_status, q.arr_parse_status, s.arr_usd, "
+            "s.currency, s.fx_rate, s.is_range, s.range_low_usd, "
+            "s.range_high_usd, s.word_count, s.create_key, s.update_key "
+            "FROM silver.articles s "
+            "JOIN ops.article_quality q USING (article_id) "
+            "WHERE s.article_id = 'ART0001'"
         ).fetchone()
         second = connection.execute(
-            "SELECT company_name, company_match_status, company_is_in_metadata, "
-            "published_date, date_was_ambiguous, category, category_parse_status, "
-            "arr_parse_status, arr_usd, word_count "
-            "FROM silver.articles WHERE article_id = 'ART0002'"
+            "SELECT s.company_name, q.company_match_status, "
+            "q.company_is_in_metadata, s.published_date, "
+            "q.date_was_ambiguous, s.category, q.category_parse_status, "
+            "q.arr_parse_status, s.arr_usd, s.word_count "
+            "FROM silver.articles s "
+            "JOIN ops.article_quality q USING (article_id) "
+            "WHERE s.article_id = 'ART0002'"
         ).fetchone()
         third = connection.execute(
-            "SELECT company_name, company_match_status, published_date, "
-            "date_parse_status, date_was_ambiguous, category, arr_parse_status, "
-            "arr_usd, is_range, range_low_usd, range_high_usd, word_count "
-            "FROM silver.articles WHERE article_id = 'ART0003'"
+            "SELECT s.company_name, q.company_match_status, s.published_date, "
+            "q.date_parse_status, q.date_was_ambiguous, s.category, "
+            "q.arr_parse_status, s.arr_usd, s.is_range, s.range_low_usd, "
+            "s.range_high_usd, s.word_count "
+            "FROM silver.articles s "
+            "JOIN ops.article_quality q USING (article_id) "
+            "WHERE s.article_id = 'ART0003'"
         ).fetchone()
         fourth = connection.execute(
-            "SELECT company_name, company_match_status, published_date, "
-            "date_format, arr_usd "
-            "FROM silver.articles WHERE article_id = 'ART0004'"
+            "SELECT s.company_name, q.company_match_status, s.published_date, "
+            "q.date_format, s.arr_usd "
+            "FROM silver.articles s "
+            "JOIN ops.article_quality q USING (article_id) "
+            "WHERE s.article_id = 'ART0004'"
         ).fetchone()
         count = connection.execute(
             "SELECT count(*) FROM silver.articles"
+        ).fetchone()[0]
+        quality_count = connection.execute(
+            "SELECT count(*) FROM ops.article_quality"
         ).fetchone()[0]
     finally:
         connection.close()
@@ -130,6 +280,8 @@ def test_build_silver_types_and_flags(tmp_path: Path) -> None:
         None,
     )
     assert first[19] == 1000
+    assert first[20] >= 1
+    assert first[21] == 0
 
     assert second[0:3] == (None, "AMBIGUOUS", False)
     assert second[3].isoformat() == "2023-02-09"
@@ -154,6 +306,7 @@ def test_build_silver_types_and_flags(tmp_path: Path) -> None:
     assert fourth[3:5] == ("ISO_TIMESTAMP", 75_000_000_000)
 
     assert count == 4
+    assert quality_count == 4
     assert (bucket.silver / "articles.csv").is_file()
 
     second_build = build_silver(
@@ -192,7 +345,7 @@ def test_full_sample_silver(tmp_path: Path) -> None:
 
         arr_counts = dict(
             connection.execute(
-                "SELECT arr_parse_status, count(*) FROM silver.articles "
+                "SELECT arr_parse_status, count(*) FROM ops.article_quality "
                 "GROUP BY 1"
             ).fetchall()
         )
@@ -203,9 +356,13 @@ def test_full_sample_silver(tmp_path: Path) -> None:
             "NOT_DISCLOSED": 85,
         }
 
+        assert connection.execute(
+            "SELECT count(*) FROM ops.article_quality"
+        ).fetchone()[0] == 750
+
         date_counts = dict(
             connection.execute(
-                "SELECT date_parse_status, count(*) FROM silver.articles "
+                "SELECT date_parse_status, count(*) FROM ops.article_quality "
                 "GROUP BY 1"
             ).fetchall()
         )
@@ -213,7 +370,7 @@ def test_full_sample_silver(tmp_path: Path) -> None:
 
         category_counts = dict(
             connection.execute(
-                "SELECT category_parse_status, count(*) FROM silver.articles "
+                "SELECT category_parse_status, count(*) FROM ops.article_quality "
                 "GROUP BY 1"
             ).fetchall()
         )
@@ -221,7 +378,7 @@ def test_full_sample_silver(tmp_path: Path) -> None:
 
         company_counts = dict(
             connection.execute(
-                "SELECT company_match_status, count(*) FROM silver.articles "
+                "SELECT company_match_status, count(*) FROM ops.article_quality "
                 "GROUP BY 1"
             ).fetchall()
         )
@@ -233,14 +390,32 @@ def test_full_sample_silver(tmp_path: Path) -> None:
         }
 
         assert connection.execute(
-            "SELECT count(*) FROM silver.articles WHERE date_was_ambiguous"
+            "SELECT count(*) FROM ops.article_quality WHERE date_was_ambiguous"
         ).fetchone()[0] == 106
+
+        assert connection.execute(
+            "SELECT count(*) FROM ops.load WHERE load_key > 0"
+        ).fetchone()[0] == 1
+        assert connection.execute(
+            "SELECT count(*) FROM ops.article_log"
+        ).fetchone()[0] == 750
+        assert connection.execute(
+            "SELECT create_key, update_key FROM silver.articles "
+            "WHERE article_id = 'ART0001'"
+        ).fetchone() == (1, 0)
+        log_row = connection.execute(
+            "SELECT create_key, update_key, last_modified "
+            "FROM ops.article_log WHERE article_id = 'ART0001'"
+        ).fetchone()
+        assert log_row[0] == 1
+        assert log_row[1] == 0
+        assert log_row[2] is not None
 
         assert connection.execute(
             "SELECT arr_usd FROM silver.articles WHERE article_id = 'ART0002'"
         ).fetchone()[0] == 310_000_000
         assert connection.execute(
-            "SELECT arr_parse_status FROM silver.articles "
+            "SELECT arr_parse_status FROM ops.article_quality "
             "WHERE article_id = 'ART0005'"
         ).fetchone()[0] == "NOT_DISCLOSED"
         assert connection.execute(

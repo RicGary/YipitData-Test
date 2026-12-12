@@ -1,0 +1,3 @@
+article_id,title,company_name,published_date,category,revenue,summary,url,author,word_count
+ART9010,Scale AI first,Scale AI,2024-05-01,AI/ML,$100.0M,First duplicate,https://example.com/9010a,John,100
+ART9010,Scale AI second,Scale AI,2024-05-01,AI/ML,$150.0M,Second duplicate wins,https://example.com/9010b,John,110

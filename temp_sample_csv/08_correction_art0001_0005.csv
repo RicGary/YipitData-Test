@@ -1,0 +1,6 @@
+article_id,title,company_name,published_date,category,revenue,summary,url,author,word_count
+ART0001,Scale AI ARR correction,Scale AI,2024-06-01,AI/ML,$150.0M,Correction batch for ART0001,https://technews.example.com/articles/1,Correction Bot,1200
+ART0002,DataRobot ARR correction,DataRobot,2024-06-02,AI/ML,£300000000,Correction batch for ART0002,https://technews.example.com/articles/2,Correction Bot,1300
+ART0003,Meta AI to Anthropic correction,Anthropic,2024-06-03,Machine Learning,€80.0M,Correction batch for ART0003 with company move,https://technews.example.com/articles/3,Correction Bot,1400
+ART0004,Confluent ARR correction,Confluent,2024-06-04,Cloud Computing,$1.2B,Correction batch for ART0004,https://technews.example.com/articles/4,Correction Bot,1500
+ART0005,AWS ARR correction,AWS,2024-06-05,Cloud,¥15000000000,Correction batch for ART0005 using an alias,https://technews.example.com/articles/5,Correction Bot,1600

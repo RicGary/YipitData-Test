@@ -1,0 +1,4 @@
+article_id,title,company_name,published_date,category,revenue,summary,url,author,word_count
+ART9001,OpenAI normal,OpenAI,2024-01-15,AI/ML,$120.0M,Normal USD,https://example.com/9001,John,500
+ART9002,Microsoft EUR,Microsoft,2024-02-20,Cloud,€250.0M,Normal EUR,https://example.com/9002,Jane,600
+ART9003,SpaceX JPY,SpaceX,2024-03-10,AI/ML,"¥30,000,000,000",Normal JPY,https://example.com/9003,Sam,700

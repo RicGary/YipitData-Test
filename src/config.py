@@ -26,10 +26,14 @@ class Bucket:
         self.root = Path(raw_root).expanduser().resolve()
         self.landing = self.root / "landing"
         self.inbox = self.landing / "inbox"
+        self.processing = self.landing / "processing"
+        self.archive = self.landing / "archive"
+        self.failed = self.landing / "failed"
         self.reference = self.root / "reference"
         self.bronze = self.root / "bronze"
         self.silver = self.root / "silver"
         self.gold = self.root / "gold"
+        self.ops = self.root / "ops"
         self.warehouse = self.root / "warehouse"
         self.duckdb_path = self.warehouse / "tech_news.duckdb"
 
@@ -38,10 +42,14 @@ class Bucket:
             self.root,
             self.landing,
             self.inbox,
+            self.processing,
+            self.archive,
+            self.failed,
             self.reference,
             self.bronze,
             self.silver,
             self.gold,
+            self.ops,
             self.warehouse,
         )
 

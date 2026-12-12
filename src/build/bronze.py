@@ -85,6 +85,12 @@ def load_articles(path, paths=None):
             [file_hash],
         ).fetchall()[0][0]
 
+        if before == 0:
+            connection.execute(
+                QUERIES["ops_load_insert"],
+                [path.name, file_hash, ingested_at, run_id, PIPELINE_VERSION],
+            )
+
         payload = [
             (
                 row.get("article_id"),

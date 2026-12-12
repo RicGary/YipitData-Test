@@ -209,7 +209,7 @@ Statuses: `VALID`, `MISSING`, `UNKNOWN`.
 
 ## 6. Test evidence
 
-- 177 tests pass (`python -m pytest`).
+- 189 tests pass (`python -m pytest`).
 - Revenue, full sample:
   - `VALID` 558, `MISSING` 66, `NOT_AVAILABLE` 41, `NOT_DISCLOSED` 85,
     `PARSE_ERROR` 0.

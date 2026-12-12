@@ -1,8 +1,8 @@
 # Skill: Silver Layer — Typed Articles
 
-**Scope:** turn the latest bronze row of each article into one typed, validated
-row in `silver.articles`, with parse/matching statuses and lineage. No
-aggregation happens here.
+**Scope:** turn new/changed bronze articles into typed, validated rows in
+`silver.articles`, with parse/matching statuses and lineage. No aggregation
+happens here.
 
 ---
 
@@ -10,9 +10,9 @@ aggregation happens here.
 
 ```
 bronze.articles_raw
-   │  latest version per article_id
+   │  new or newer articles (incremental; or all on --full)
    ▼
-silver.articles          (DuckDB table, full refresh)
+silver.articles          (DuckDB table, upsert by article_id)
    │
    ▼
 silver/articles.csv      (published artifact)
@@ -36,28 +36,51 @@ Inputs: bronze table + `reference/company_metadata.json` +
 
 ## 3. Columns
 
-Parsed values sit next to raw values and statuses:
+`silver.articles` keeps only core values and row-level lineage:
 
 | Group | Columns |
 |---|---|
 | Article | `article_id`, `title`, `summary`, `url`, `author`, `word_count` |
-| Company | `company_name_raw`, `company_name`, `company_match_status`, `company_match_score`, `company_is_in_metadata` |
-| Date | `published_date_raw`, `published_date`, `published_year`, `published_quarter`, `published_month`, `date_parse_status`, `date_was_ambiguous`, `date_format` |
-| Category | `category_raw`, `category`, `category_parse_status` |
-| Revenue | `revenue_raw`, `arr_parse_status`, `arr_usd`, `currency`, `fx_rate`, `is_range`, `range_low_usd`, `range_high_usd` |
-| Lineage | `source_file`, `file_hash`, `source_row`, `ingested_at`, `run_id`, `pipeline_version` |
+| Company | `company_name_raw`, `company_name` (canonical) |
+| Date | `published_date_raw`, `published_date` |
+| Category | `category_raw`, `category` |
+| Revenue | `revenue_raw`, `arr_usd`, `currency`, `fx_rate`, `is_range`, `range_low_usd`, `range_high_usd` |
+| Lineage | `create_key`, `update_key` |
 
-Status vocabularies come from the parsers:
+`published_year`, `published_quarter` and `published_month` are **not stored**;
+derive them from `published_date` (`EXTRACT`/`DATE_TRUNC`) or use a date view.
 
-- revenue: `VALID`, `MISSING`, `NOT_AVAILABLE`, `NOT_DISCLOSED`,
-  `PARSE_ERROR`;
-- date: `VALID`, `MISSING`, `INVALID`;
-- category: `VALID`, `MISSING`, `UNKNOWN`;
-- company: `EXACT`, `ALIAS`, `FUZZY`, `AMBIGUOUS`, `NOT_IN_METADATA`,
-  `MISSING`.
+Statuses, scores and flags live in `ops.article_quality` (one row per article):
 
-Non-valid rows are kept. Only `arr_parse_status = 'VALID'` produces an
-`arr_usd`; the gold fact will use that filter.
+| Column | Meaning |
+|---|---|
+| `arr_parse_status` | revenue status (`VALID`, `MISSING`, `NOT_AVAILABLE`, `NOT_DISCLOSED`, `PARSE_ERROR`) |
+| `date_parse_status` | date status (`VALID`, `MISSING`, `INVALID`) |
+| `date_was_ambiguous` | numeric date ambiguity flag |
+| `date_format` | detected source format |
+| `category_parse_status` | `VALID`, `MISSING`, `UNKNOWN` |
+| `company_match_status` | `EXACT`, `ALIAS`, `FUZZY`, `AMBIGUOUS`, `NOT_IN_METADATA`, `MISSING` |
+| `company_match_score` | 1.0 or fuzzy ratio |
+| `company_is_in_metadata` | whether the company came from metadata |
+
+`ops.article_log` is the compact per-article lineage/recency log:
+
+| Column | Meaning |
+|---|---|
+| `article_id` | article key |
+| `create_key` | load that first created the article |
+| `update_key` | last load that changed it (`0` = never updated) |
+| `last_modified` | `ops.load.ingested_at` of the effective load key |
+
+`ops.load` stores load-level lineage once per file: `load_key`, `source_file`,
+`file_hash`, `ingested_at`, `run_id`, `pipeline_version`. In `silver.articles`:
+
+- `create_key` = load that first created the article;
+- `update_key` = last load that changed it (`0` when never updated);
+- exact source-row lookup uses the effective load key + `article_id` in bronze.
+
+Non-valid rows are kept. Only `arr_parse_status = 'VALID'` (quality) produces an
+`arr_usd`; the gold fact uses that filter.
 
 `word_count` is cast to `INTEGER`; invalid/empty becomes `NULL` (the raw value
 stays in bronze). Metadata enrichment (industry, founded year, HQ, size, etc.)
@@ -67,17 +90,25 @@ is **not** copied here; it belongs to `gold.dim_company`.
 
 ## 4. Build behavior
 
-1. `init_schemas` ensures the tables exist.
-2. Read the latest bronze version per article.
-3. For each row: `parse_revenue`, `parse_date`, `parse_category`,
+1. `init_schemas` ensures the tables exist (and upgrades derived tables when
+   `ops.schema_version` changes).
+2. `ops_ensure_loads` backfills `ops.load` for bronze files without a load row.
+3. Select bronze articles whose effective load key is newer than silver
+   (`silver_changed_bronze_articles`); with `--full`, select all latest bronze
+   rows.
+4. For each row: `parse_revenue`, `parse_date`, `parse_category`,
    `CompanyResolver.resolve`.
-4. Full refresh inside a transaction:
-   `DELETE FROM silver.articles` + `executemany(INSERT)` + `COMMIT`
-   (rollback on failure).
-5. Export `silver/articles.csv` atomically (temp file + `os.replace`).
+5. Incremental upsert inside a transaction:
+   - stage the changed `article_id`s in a temporary table;
+   - delete only those article_ids from silver and quality;
+   - insert the new silver + quality rows and refresh `ops.article_log`;
+     `COMMIT` (rollback on failure).
+   `--full` deletes all silver + quality + log then inserts all.
+6. Export `silver/articles.csv` atomically (temp file + `os.replace`).
 
-At 750 rows a full refresh is cheaper and simpler than a merge; the merge path
-is documented for scale.
+Incremental is the default. A full rebuild is opt-in for parser/config/logic
+changes. At 750 rows both are fast; the incremental path is what maps to
+partition overwrite/`MERGE` at scale.
 
 ---
 
@@ -87,10 +118,16 @@ is documented for scale.
 python main.py run
 ```
 
-or, to rebuild silver without touching the inbox:
+or, to update silver without touching the inbox:
 
 ```powershell
 python main.py silver
+```
+
+Force a full rebuild after a parser/config change:
+
+```powershell
+python main.py silver --full
 ```
 
 Expected output:
@@ -99,8 +136,9 @@ Expected output:
 rows read:     750
 rows inserted: 0        # second run
 rows skipped:  750
-silver rows:   750
-silver export: D:\Temp\YipitDataBucket\silver\articles.csv
+silver rows:    750
+silver changed: 0
+silver export:  D:\Temp\YipitDataBucket\silver\articles.csv
 ```
 
 > DuckDB is single-writer. Disconnect DBeaver (or any process holding
@@ -118,18 +156,18 @@ SELECT * FROM silver.articles LIMIT 100;
 
 | File | Responsibility |
 |---|---|
-| `src/build/silver.py` | `build_silver`, latest-version dedupe, full refresh |
-| `src/build/queries_helpers.py` | `QUERIES` mapping (latest/delete/insert SQL) |
-| `src/db/schema.sql` | `silver.articles` DDL |
+| `src/build/silver.py` | `build_silver`, changed-article selection, scoped upsert |
+| `src/build/queries_helpers.py` | `QUERIES` mapping (changed/delete/insert/quality SQL) |
+| `src/db/schema.sql` | `silver.articles`, `ops.article_quality`, `ops.article_log`, `ops.load` DDL |
 | `src/db/connection.py` | `export_table` (shared with bronze) |
-| `src/cli.py` | `run` = bronze ingest + silver build |
-| `tests/test_silver.py` | typed/flags, ranges, idempotency, full sample |
+| `src/cli.py` | `run` = bronze ingest + incremental silver/gold |
+| `tests/test_silver.py` | typed/flags, ranges, incremental update, idempotency, full sample |
 
 ---
 
 ## 7. Test evidence
 
-- 177 tests pass (`python -m pytest`).
+- 189 tests pass (`python -m pytest`).
 - Full sample (750):
   - `arr_parse_status`: `VALID` 558, `MISSING` 66, `NOT_AVAILABLE` 41,
     `NOT_DISCLOSED` 85.
@@ -137,6 +175,10 @@ SELECT * FROM silver.articles LIMIT 100;
   - `category_parse_status`: `VALID` 750.
   - `company_match_status`: `EXACT` 665, `ALIAS` 63, `AMBIGUOUS` 3,
     `NOT_IN_METADATA` 19.
+  - Incremental test: a corrected article + a new article -> `changed=2`,
+    total 3; a second run -> `changed=0`.
+  - `ops.article_log`: 750 rows; `ART0001` create=1/update=0; corrected
+    `ART9001`-style flow preserves create and sets update to the new load.
   - Golden: `ART0002 → 310,000,000`, `ART0007 → 75,000,000,000`,
     `ART0021 → 2,400,000,000`, `ART0698` range, `ART0715` company `NULL`,
     `ART0749 → SpaceX` (xAI).
@@ -146,14 +188,8 @@ SELECT * FROM silver.articles LIMIT 100;
 
 ## 8. Next step
 
-Gold:
-
-- `dim_company` (metadata + `is_in_metadata=false` for unmatched);
-- `dim_article`;
-- `fact_arr_observation` (only `arr_parse_status='VALID'`);
-- `latest_arr_per_company`, `quarterly_arr`;
-- unmatched report;
-- one CSV per modeled table.
+Gold is implemented — see `Skills/gold_layer.md`. Next: semantic search / AI
+export (`embedding`, `top_similar_articles`, `ai_articles_enriched.csv`).
 
 ---
 

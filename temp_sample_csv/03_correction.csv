@@ -1,0 +1,3 @@
+article_id,title,company_name,published_date,category,revenue,summary,url,author,word_count
+ART9001,OpenAI corrected,OpenAI,2024-01-15,AI/ML,$180.0M,Corrected ARR,https://example.com/9001,John,510
+ART9009,NVIDIA new,NVIDIA,2024-04-01,AI/ML,$500.0M,New article,https://example.com/9009,Sam,900

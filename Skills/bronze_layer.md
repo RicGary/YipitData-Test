@@ -145,11 +145,12 @@ as mojibake. The file itself is UTF-8; verify with Python or an editor.
 - **`source_row` is 1-based** and excludes the header.
 - **File name, not path,** is stored in `source_file`; the hash is the identity.
 - **Naive UTC** for `ingested_at`; DuckDB `TIMESTAMP` avoids timezone ambiguity.
-- **No archive/move yet.** The file stays in `inbox`; idempotency makes re-runs
-  safe. `processing/archive/failed` will be added when the lifecycle is
-  implemented.
-- **No file ledger table yet.** The primary key + before/after count is enough
-  for this stage; a ledger becomes useful when the file lifecycle lands.
+- **Lifecycle:** `inbox → processing → archive/<run>/` on success; invalid
+  files go `processing → failed/` with a `.error.txt`. If the run fails before
+  Silver/Gold finish, files stay in `processing/` and are resumed next run.
+- **File ledger:** `ops.load` records each new file (`load_key`, `file_hash`,
+  `source_file`, `ingested_at`, `run_id`, `pipeline_version`). Duplicate file
+  hashes do not create a new load.
 - **Explicit header validation** is the schema contract. Schema evolution
   (new columns) will be handled in a later increment, not silently ignored.
 

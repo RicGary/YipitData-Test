@@ -122,7 +122,7 @@ public-without-ticker). The source values are kept; only the flag is added.
 
 ## 7. Test evidence
 
-- 177 tests pass (`python -m pytest`).
+- 189 tests pass (`python -m pytest`).
 - Full sample (750 rows, 46 distinct names):
   - `EXACT` 665
   - `ALIAS` 63

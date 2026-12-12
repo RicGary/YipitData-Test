@@ -36,10 +36,11 @@ Current layout (follow it; add folders only when they contain real code):
 .
 ├─ src/
 │  ├─ config.py          # Bucket + bucket_paths + load_yaml
-│  ├─ cli.py             # init / seed / run / silver / info
+│  ├─ cli.py             # init / seed / run / silver / gold / info
 │  ├─ build/
 │  │  ├─ bronze.py       # raw ingestion + CSV export
-│  │  ├─ silver.py       # typed articles + full refresh
+│  │  ├─ silver.py       # typed articles + incremental upsert
+│  │  ├─ gold.py         # dims, fact and marts (incremental)
 │  │  └─ queries_helpers.py  # QUERIES mapping (build SQL)
 │  ├─ parsing/
 │  │  ├─ revenue.py      # revenue/ARR normalization
@@ -50,7 +51,7 @@ Current layout (follow it; add folders only when they contain real code):
 │  │  └─ company_matcher.py  # alias, normalized and fuzzy company matching
 │  └─ db/
 │     ├─ connection.py   # DuckDB connect / schema init
-│     └─ schema.sql      # schemas + tables (bronze/silver)
+│     └─ schema.sql      # schemas + tables (bronze/silver/gold/ops)
 ├─ config/
 │  ├─ currencies.yml     # currency symbols + multiply/divide factors
 │  ├─ categories.yml     # category taxonomy
@@ -64,7 +65,8 @@ Current layout (follow it; add folders only when they contain real code):
 │  ├─ test_dates.py
 │  ├─ test_categories.py
 │  ├─ test_company_matcher.py
-│  └─ test_silver.py
+│  ├─ test_silver.py
+│  └─ test_gold.py
 ├─ docs/
 │  └─ RUNNING.md        # runbook: commands, tests, manual checks
 ├─ main.py               # entry point
@@ -76,7 +78,8 @@ Current layout (follow it; add folders only when they contain real code):
    ├─ bronze_layer.md    # stage skill
    ├─ parsing.md         # stage skill (revenue, dates, categories)
    ├─ company_resolution.md  # stage skill
-   └─ silver_layer.md    # stage skill
+   ├─ silver_layer.md    # stage skill
+   └─ gold_layer.md      # stage skill
 ```
 
 Conventions:
@@ -126,23 +129,19 @@ Root: `YIPIT_BUCKET` env var, default `D:\Temp\YipitDataBucket`.
 ```
 bucket/
 ├─ landing/inbox/      # new CSV batches
+├─ landing/processing/ # claimed file being processed
+├─ landing/archive/    # successfully processed files (per run)
+├─ landing/failed/     # invalid files + .error.txt
 ├─ reference/          # company_metadata.json
 ├─ bronze/             # raw-layer artifacts
 ├─ silver/             # typed/validated artifacts
-├─ gold/               # modeled tables + ai_articles_enriched.csv
+├─ gold/               # modeled tables
 └─ warehouse/tech_news.duckdb
 ```
 
-When the ingestion lifecycle is implemented, **then** extend `Bucket` and create:
-
-```
-landing/processing/    # claimed file being processed
-landing/archive/       # successfully processed files
-landing/failed/        # poison files + error summary
-```
-
-Do not create them before that step. `Bucket.ensure()` creates only the
-directories listed in `Bucket.directories()`.
+`Bucket.ensure()` creates all of these directories. Files move
+`inbox → processing → archive/<run>/` on success; invalid files go to
+`failed/`. Files left in `processing/` after a failed run are resumed next run.
 
 DuckDB rules:
 
@@ -162,7 +161,7 @@ storage format. Never conflate them.
 |---|---|---|---|---|
 | Bronze | 1 source row per file version (`file_hash` + `row_number`) | No | No | Raw strings, append-only, lineage columns |
 | Silver | 1 row per entity (e.g. `article_id`) | Yes (bronze → silver) | No | Typed, validated, parse status, diagnostics |
-| Gold | 1 row per analytical entity | — | Yes (marts) | Dims, fact, latest/quarterly, wide exports |
+| Gold | 1 row per analytical entity | — | Views only (latest/quarterly) | Dims, fact, on-demand views, exports |
 
 Rules:
 
@@ -170,21 +169,26 @@ Rules:
   `source_row`, `ingested_at`, `run_id`, `pipeline_version`. It is allowed to be
   redundant. Never clean, dedupe or aggregate in bronze.
 - **Silver** is the only place where rows collapse (dedupe by natural key, latest
-  `ingested_at` wins). It still does not aggregate. It keeps the raw value next to
-  the parsed value and a parse status.
-- **Gold** is the only place with aggregation (`latest_arr`, `quarterly_arr`).
-  Facts and dims keep keys and lineage.
+  effective load key wins). It still does not aggregate. It keeps the raw value
+  next to the parsed value; statuses/flags live in `ops.article_quality`; load
+  lineage lives in `ops.load` + `create_key`/`update_key`.
+- **Gold** holds the fact and dimensions; latest/quarterly are **views**
+  computed on demand. Facts/dims keep keys; no statuses or date parts are
+  duplicated.
 
 Example: a corrected `ART0001` arriving in a second file adds a bronze row
-(751), does not add a silver row (750, latest wins), and the fact follows silver.
+(751), keeps one silver row (750, latest load key wins), and the fact follows
+silver.
 
 Idempotency keys:
 
 - File ledger: `sha256` of the file bytes; skip a hash that already succeeded.
 - Bronze: primary key (`file_hash`, `row_number`); insert-on-conflict-do-nothing.
-- Silver: `article_id`; rebuild from the latest bronze version.
-- Gold: full refresh from silver at this scale; document the `MERGE` path for
-  incremental/cloud.
+- Silver: `article_id`; upsert only new/changed bronze versions (effective
+  `create_key`/`update_key` load-key comparison).
+- Gold: incremental by changed article; `--full` for logic/config changes.
+  Latest/quarterly are views, not maintained tables. Document the
+  `MERGE`/partition path for cloud scale.
 
 ---
 
@@ -204,7 +208,8 @@ Rules:
 - **Suffix trap:** `75000.0M USD` = 75,000 million = **$75B**, not $75M.
 - Use `Decimal`, not float; round half-up; return **int** USD.
 - Store `arr_usd`, `revenue_raw`, `currency`, `fx_rate_used`, `is_range`,
-  `range_low_usd`, `range_high_usd`, `parse_status`.
+  `range_low_usd`, `range_high_usd`; parse status lives in
+  `ops.article_quality`.
 - Missing/undisclosed values are **not** facts; they remain visible in silver and
   reconciled in the run summary.
 - The data was generated from round USD amounts: `£244,094,488 → 310,000,000`
@@ -274,7 +279,7 @@ Order: exact canonical → alias map → normalized exact (lowercase, strip
   `metadata_issues`; do not overwrite.
 - `founded_year` is synthetic/unreliable (OpenAI 2006, Microsoft 2018). It is
   used only for the required `company_age`; document the caveat.
-- `company_age = published_year - founded_year`; negative → NULL + flag.
+- `company_age = year(published_date) - founded_year`; negative → NULL + flag.
 - Size: `< 10,000` Small; `10,000–30,000` Medium; `> 30,000` Large.
 
 ---
@@ -333,12 +338,15 @@ Order: exact canonical → alias map → normalized exact (lowercase, strip
 - `src/cli.py`: `init`, `seed`, `run`, `silver`, `info`.
 - `src/db/connection.py`: `connect`, `init_schemas`, `initialize_warehouse`,
   `export_table`.
-- `src/db/schema.sql`: `bronze`, `silver`, `gold` schemas +
-  `bronze.articles_raw` + `silver.articles`.
+- `src/db/schema.sql`: `bronze`, `silver`, `gold`, `ops` schemas +
+  `bronze.articles_raw`, `silver.articles`, `ops.load`, `ops.article_quality`,
+  `ops.article_log`, gold tables/views; `ops.schema_version` migration.
 - `src/build/bronze.py`: `file_sha256`, `read_rows`, `load_articles`.
-- `src/build/silver.py`: `build_silver`, latest-version dedupe, full refresh,
-  CSV export.
-- `src/build/queries_helpers.py`: `QUERIES` mapping for bronze/silver SQL.
+- `src/build/silver.py`: `build_silver`, changed-article detection, scoped
+  upsert, full mode.
+- `src/build/gold.py`: `build_gold`, company-dim rows, incremental changed
+  articles, full mode, exports; latest/quarterly views live in `schema.sql`.
+- `src/build/queries_helpers.py`: `QUERIES` mapping for bronze/silver/gold SQL.
 - `src/parsing/revenue.py`: `parse_revenue` + `Revenue` (statuses, currencies,
   ranges, half-up rounding).
 - `src/parsing/dates.py`: `parse_date` + `ParsedDate` (families, feasibility
@@ -350,15 +358,19 @@ Order: exact canonical → alias map → normalized exact (lowercase, strip
 - `src/resolution/company_matcher.py`: `CompanyResolver`, `CompanyMatch`, metadata
   loader with `issues`; aliases from `config/company_aliases.yml`.
 - Bucket created with sample CSV in `landing/inbox` and metadata in `reference`;
-  `bronze.articles_raw` loaded (750 rows) and exported to
-  `bronze/articles_raw.csv`; `silver.articles` built and exported to
-  `silver/articles.csv`.
-- 177 tests passing.
+  `bronze.articles_raw` loaded (750 rows); `silver.articles` built (750);
+  `ops.article_quality` and `ops.article_log` 750 rows; gold built (25
+  companies, 750 articles, 558 observations, 5 unmatched); latest/quarterly are
+  on-demand views; 4 gold/ops CSVs exported.
+- Invalid files are quarantined in `landing/failed/` with `.error.txt`.
+- 189 tests passing.
+- Schema version: `5` (`ops.schema_version`).
 - **Implemented:** bronze layer (see `Skills/bronze_layer.md`); revenue, date
   and category parsers (see `Skills/parsing.md`); company resolution (see
-  `Skills/company_resolution.md`); silver layer (see `Skills/silver_layer.md`).
-- **Not implemented yet:** gold tables/builders, quality checks, Airflow,
-  Docker, semantic search, dashboard.
+  `Skills/company_resolution.md`); silver layer (see `Skills/silver_layer.md`);
+  gold layer (see `Skills/gold_layer.md`).
+- **Not implemented yet:** semantic search / AI export, quality/run telemetry,
+  Airflow, Docker, dashboard.
 
 ---
 
@@ -381,7 +393,8 @@ Done — see `Skills/bronze_layer.md`.
 ### 10.2 Parsers
 
 Done: revenue, dates and categories (`Skills/parsing.md`); company resolution
-(`Skills/company_resolution.md`); silver (`Skills/silver_layer.md`). Next: gold.
+(`Skills/company_resolution.md`); silver (`Skills/silver_layer.md`); gold
+(`Skills/gold_layer.md`). Next: semantic search / AI export.
 
 ### 10.3 Silver
 
@@ -389,14 +402,14 @@ Done — see `Skills/silver_layer.md`.
 
 ### 10.4 Gold
 
-Add dims + fact + marts (`latest_arr_per_company`, `quarterly_arr`) and the AI
-filter. Export one CSV per modeled table plus `ai_articles_enriched.csv`.
-Add `ops` tables only when quality/run telemetry is implemented.
+Done — see `Skills/gold_layer.md`. The AI export
+(`ai_articles_enriched.csv`) and embeddings are part of the semantic-search
+stage.
 
 ### 10.5 Orchestration / bonus
 
 Thin Airflow DAG (one task calls the CLI/package). Docker when the local pipeline
-is stable. Semantic search last-but-one; dashboard last (optional).
+is stable. Semantic search next; dashboard last (optional).
 
 ---
 

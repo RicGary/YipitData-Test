@@ -7,8 +7,9 @@ This repository is the implementation of the YipitData Data Engineering
 assignment (July 2026). The pipeline is local-first and will be orchestrated by
 Airflow, but every stage is runnable and testable without Airflow.
 
-> **Status:** bronze ingestion, parsers, company resolution and the silver layer
-> are implemented. Gold is the next step.
+> **Status:** bronze, silver and gold layers are implemented with incremental
+> builds by default. Next: Data Architecture Document, semantic search / AI
+> export, then Airflow + Docker.
 
 ## Project layout
 
@@ -16,10 +17,11 @@ Airflow, but every stage is runnable and testable without Airflow.
 .
 ├─ src/
 │  ├─ config.py          # bucket paths
-│  ├─ cli.py             # init / seed / run / silver / info
+│  ├─ cli.py             # init / seed / run / silver / gold / info
 │  ├─ build/
 │  │  ├─ bronze.py       # raw ingestion + CSV export
-│  │  ├─ silver.py       # typed articles + full refresh
+│  │  ├─ silver.py       # typed articles + incremental upsert
+│  │  ├─ gold.py         # dims, fact and marts
 │  │  └─ queries_helpers.py  # SQL mapping for build
 │  ├─ parsing/
 │  │  ├─ revenue.py      # revenue/ARR normalization
@@ -30,7 +32,7 @@ Airflow, but every stage is runnable and testable without Airflow.
 │  │  └─ company_matcher.py  # alias, normalized and fuzzy company matching
 │  └─ db/
 │     ├─ connection.py   # DuckDB connection
-│     └─ schema.sql      # bronze / silver / gold schemas + tables
+│     └─ schema.sql      # bronze / silver / gold / ops schemas + tables
 ├─ config/
 │  ├─ currencies.yml     # currency symbols + USD conversion factors
 │  ├─ categories.yml     # category taxonomy
@@ -44,7 +46,8 @@ Airflow, but every stage is runnable and testable without Airflow.
 │  ├─ test_dates.py
 │  ├─ test_categories.py
 │  ├─ test_company_matcher.py
-│  └─ test_silver.py
+│  ├─ test_silver.py
+│  └─ test_gold.py
 ├─ docs/
 │  └─ RUNNING.md         # runbook: commands, tests, manual checks
 ├─ main.py               # entry point
@@ -61,15 +64,19 @@ the `YIPIT_BUCKET` environment variable:
 ```
 D:\Temp\YipitDataBucket\        # default
 ├─ landing\inbox\               # new CSV batches land here
+├─ landing\processing\          # file claimed by the current run
+├─ landing\archive\<run>\       # successfully processed files
+├─ landing\failed\              # invalid files + .error.txt (quarantine)
 ├─ reference\                   # company_metadata.json
 ├─ bronze\                      # raw-layer artifacts
 ├─ silver\                      # typed/validated artifacts
 ├─ gold\                        # modeled tables + ai_articles_enriched.csv
+├─ ops\                         # unmatched/quality artifacts
 └─ warehouse\tech_news.duckdb   # local analytical database
 ```
 
-Layers are also DuckDB schemas (`bronze`, `silver`, `gold`). The folders hold
-the published artifacts and make lineage/audit inspectable without a query
+Layers are also DuckDB schemas (`bronze`, `silver`, `gold`, `ops`). The folders
+hold the published artifacts and make lineage/audit inspectable without a query
 engine.
 
 ## Setup
@@ -85,11 +92,15 @@ pip install -r requirements.txt
 ## Commands
 
 ```powershell
-python main.py init    # create bucket folders + DuckDB schemas
-python main.py seed    # copy the sample CSV/metadata into the bucket
-python main.py run     # ingest bronze + build silver
-python main.py silver  # rebuild silver from existing bronze
-python main.py info    # show paths, schemas and inbox files
+python main.py init          # create bucket folders + DuckDB schemas
+python main.py seed          # copy the sample CSV/metadata into the bucket
+python main.py run           # ingest + incremental silver/gold
+python main.py run --full    # ingest + full silver/gold rebuild
+python main.py silver        # incremental silver from existing bronze
+python main.py silver --full # full silver rebuild
+python main.py gold          # incremental gold from existing silver
+python main.py gold --full   # full gold rebuild
+python main.py info          # show paths, schemas and inbox files
 ```
 
 `seed` places:
@@ -235,18 +246,29 @@ Unmatched and ambiguous companies stay visible for the gold unmatched report.
 
 ## Silver layer
 
-`src/build/silver.py` reads the latest bronze version of each `article_id`,
-applies the three parsers and the company resolver, and replaces
-`silver.articles` (full refresh). It then exports
+`src/build/silver.py` reads **new or newer** bronze articles (incremental by
+default), applies the three parsers and the company resolver, and upserts
+`silver.articles` only for those article_ids. It then exports
 `silver/articles.csv`.
 
 - Grain: one row per `article_id`; `article_id` is the primary key.
-- Raw values and lineage stay next to parsed values and statuses.
-- Only `arr_parse_status = 'VALID'` produces an `arr_usd`; the others remain
-  visible with their status.
-- `date_parse_status`, `category_parse_status`, `company_match_status`,
-  `company_match_score` and `company_is_in_metadata` support filters/audit.
-- Re-running is idempotent: the table is rebuilt, not appended.
+- Raw values stay next to typed values.
+- Date parts (`year`, `quarter`, `month`) are derived from `published_date` in
+  queries/marts; only the date is stored.
+- Parse/match statuses and flags live in `ops.article_quality` (one row per
+  article), keeping the analytical row narrow.
+- Load-level lineage lives in `ops.load`; `silver.articles` keeps
+  `create_key` and `update_key`. `ops.article_log` exposes those keys plus
+  `last_modified` (the effective load timestamp) per article.
+- Invalid files (bad header/extra row fields) are moved to `landing/failed`
+  with a `.error.txt`; the run continues with the remaining files.
+- Files move `inbox → processing` before parsing and `processing →
+  archive/<run>` only after silver/gold succeed. If the run fails, files stay in
+  `processing` and are resumed on the next run.
+- Only `arr_parse_status = 'VALID'` (in `ops.article_quality`) produces an
+  `arr_usd`; the others remain visible with their status.
+- Incremental is the default: re-running the same batch changes 0 rows.
+- `--full` rebuilds the whole table; use it after a parser/config logic change.
 
 Full sample (750 rows):
 
@@ -262,15 +284,111 @@ Full sample (750 rows):
 Example output of `python main.py run`:
 
 ```
+processing:     tech_news.csv -> tech_news.csv
 rows read:     750
 rows inserted: 0
 rows skipped:  750
-silver rows:   750
-silver export: D:\Temp\YipitDataBucket\silver\articles.csv
+silver rows:    750
+silver changed: 0
+silver export:  D:\Temp\YipitDataBucket\silver\articles.csv
+gold dim_company:  25
+gold dim_article:  750
+gold fact_arr:     558
+gold unmatched:    5
+gold changed:      0
+archived:      1 file(s) -> D:\Temp\YipitDataBucket\landing\archive\<run>
 ```
 
 > DuckDB is single-writer. Disconnect DBeaver (or any process holding the
 > database) before running.
+
+## Gold layer
+
+`src/build/gold.py` builds the analytical model from silver and exports one CSV
+per table. It is **incremental by default**:
+
+- changed articles = silver rows that are new or newer than `gold.dim_article`;
+- only those article_ids are replaced in `dim_article` and `fact`;
+- `dim_company` (25 rows) and the unmatched report are small and refreshed
+  fully;
+- latest/quarterly are **views**, computed on demand from the fact — no
+  materialization or incremental maintenance.
+
+`--full` rebuilds the whole model; use it after a company alias, taxonomy, rate
+or other logic/config change.
+
+| Table | Grain | Rows |
+|---|---|---|
+| `gold.dim_company` | one per resolved company (metadata + external) | 25 |
+| `gold.dim_article` | one per article | 750 |
+| `gold.fact_arr_observation` | one per valid ARR observation | 558 |
+| `gold.v_latest_arr_per_company` | **view**, one per company (on demand) | 25 |
+| `gold.v_quarterly_arr` | **view**, one per company × quarter (on demand) | 307 |
+| `ops.unmatched_companies` | one per unresolved raw name | 5 |
+| `ops.article_quality` | one per article (parse/match audit) | 750 |
+| `ops.article_log` | one per article (create/update keys + last_modified) | 750 |
+| `ops.load` | one per loaded file (lineage) | 2 (sentinel + sample) |
+
+Key points:
+
+- `company_key` is a slug (`openai`, `spacex`, `amazon-web-services`).
+- Metadata companies have `is_in_metadata=true`; companies absent from the
+  metadata (`Cohere`, `Mistral AI`, `Perplexity AI`, `Hugging Face`) get dim rows
+  with `is_in_metadata=false` and null metadata fields.
+- `company_age` lives in `dim_article`; `company_size_category` in
+  `dim_company`.
+- Statuses/flags (`arr_parse_status`, `company_match_status`, `date_parse_status`,
+  etc.) live in `ops.article_quality`; the fact is valid-only and the dim is
+  status-free.
+- Lineage: `ops.load` stores `source_file`, `file_hash`, `ingested_at`,
+  `run_id` and `pipeline_version` once per file; rows keep `create_key` and
+  `update_key`.
+- `fact_arr_observation` keeps all 558 valid observations. The 3 observations
+  from `The Boring Company / SpaceX` are kept with `company_key=NULL`, so
+  nothing is silently dropped; they are excluded from the company-level
+  latest/quarterly views.
+- The fact stores only the measure/range and keys: `revenue_raw`, `currency` and
+  `fx_rate` are audited via `silver.articles` (`article_id`), not duplicated.
+- Latest/quarterly views are deterministic: latest by
+  `as_of_date DESC, effective load key DESC, article_id DESC`.
+- Exports: `gold/dim_company.csv`, `dim_article.csv`,
+  `fact_arr_observation.csv` and `ops/unmatched_companies.csv`. Views are not
+  materialized or exported.
+- The AI export (`ai_articles_enriched.csv`) and embeddings are the next stage.
+
+Rebuild only gold:
+
+```powershell
+python main.py gold         # incremental
+python main.py gold --full  # full rebuild
+```
+
+## Scalability
+
+The local pipeline is incremental by design, not a full-refresh wrapper:
+
+- **Bronze** is append-only and content-addressed by `file_hash`; re-dropping a
+  file is a no-op. It is the replay/backfill source.
+- **Silver** processes only new/newer bronze articles and replaces just those
+  `article_id`s (staging table + scoped delete/insert). Statuses go to
+  `ops.article_quality`; load lineage to `ops.load` + `create_key`/`update_key`.
+- **Gold** processes only changed articles; `fact` is scoped by article.
+  Latest/quarterly are views, so they are only computed when queried.
+- **Full rebuild** is opt-in (`--full`) for logic/config changes (parser, alias,
+  taxonomy, rate).
+- **Backfills** replay files into bronze; a corrected article gets a newer
+  `load_key` and flows through the incremental path.
+- **Schema changes** are tracked in `ops.schema_version`; a version change
+  drops/recreates Silver/Gold derived tables (Bronze is preserved) and the next
+  run rebuilds them.
+- **Cloud path:** object storage landing + manifest, partitioned silver by
+  ingest date, fact partitioned by `as_of_date`, warehouse `MERGE`/partition
+  overwrite instead of row deletes, Airflow sensors/triggers and a
+  transform-version watermark for controlled full rebuilds.
+
+The current scale chain is `DELETE`/`INSERT` scoped by keys on DuckDB; the same
+keys and staging-table pattern map directly to `MERGE`/partition overwrite in a
+cloud warehouse.
 
 ## Tests
 
@@ -283,6 +401,7 @@ DuckDB/DBeaver inspection.
 
 ## Next steps
 
-1. Gold dims/fact/marts and the AI export.
-2. Reconciliation manifest and quality checks.
-3. Airflow DAG + Docker Compose, then semantic search and the optional dashboard.
+1. Data Architecture Document (incremental model, backfills, schema changes, cloud path).
+2. Semantic search + `ai_articles_enriched.csv` (embedding/top_similar).
+3. Airflow DAG + Docker Compose.
+4. Optional dashboard.
