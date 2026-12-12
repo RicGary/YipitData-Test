@@ -65,8 +65,8 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
    and `ops.article_quality` (`arr_parse_status=VALID`,
    `date_parse_status=INVALID`) and are not placed in time.
 4. [x] **Samples outside Git but required by code.** Removed `/Samples` from
-   `.gitignore`. `Samples/` must be committed (`git add Samples`), which is not
-   done yet.
+   `.gitignore`; `Samples/` is tracked in Git (PDF, `company_metadata.json`,
+   `tech_news.csv`).
 
 ---
 
@@ -103,10 +103,9 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 
 1. Implement `ai_articles_enriched.csv` + embeddings.
 2. Write `docs/DATA_ARCHITECTURE.md`.
-3. Fix reviewer findings 2–4.
-4. README final pass (system requirements, usage examples), requirements,
+3. README final pass (system requirements, usage examples), requirements,
    coverage measurement, CSV deliverables decision.
-5. Bonus: semantic search / hybrid / top similar; optional Docker/Airflow/
+4. Bonus: semantic search / hybrid / top similar; optional Docker/Airflow/
    dashboard (not required by the PDF).
 
 ---
@@ -117,6 +116,8 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 python -m pytest -q
 python main.py run
 ```
+
+Last verified: 2026-12-12 — `python -m pytest -q` → **193 passed**.
 
 Expected baseline (sample + current test batches may change totals):
 193 tests, bronze/silver 750 sample rows, gold 25 companies / 558 facts,
