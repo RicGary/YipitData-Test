@@ -8,8 +8,9 @@ assignment (July 2026). The pipeline is local-first and will be orchestrated by
 Airflow, but every stage is runnable and testable without Airflow.
 
 > **Status:** bronze, silver and gold layers are implemented with incremental
-> builds by default. Next: Data Architecture Document, semantic search / AI
-> export, then Airflow + Docker.
+> builds by default. See `CHECKLIST.md` for the remaining non-bonus items and
+> reviewer findings. Next: Data Architecture Document, AI export/embeddings,
+> then Airflow + Docker.
 
 ## Project layout
 
@@ -21,7 +22,7 @@ Airflow, but every stage is runnable and testable without Airflow.
 │  ├─ build/
 │  │  ├─ bronze.py       # raw ingestion + CSV export
 │  │  ├─ silver.py       # typed articles + incremental upsert
-│  │  ├─ gold.py         # dims, fact and marts
+│  │  ├─ gold.py         # dims, fact and views
 │  │  └─ queries_helpers.py  # SQL mapping for build
 │  ├─ parsing/
 │  │  ├─ revenue.py      # revenue/ARR normalization
@@ -50,6 +51,7 @@ Airflow, but every stage is runnable and testable without Airflow.
 │  └─ test_gold.py
 ├─ docs/
 │  └─ RUNNING.md         # runbook: commands, tests, manual checks
+├─ CHECKLIST.md          # remaining non-bonus items + reviewer findings
 ├─ main.py               # entry point
 ├─ requirements.txt
 ├─ .gitignore
@@ -324,6 +326,7 @@ or other logic/config change.
 | `gold.fact_arr_observation` | one per valid ARR observation | 558 |
 | `gold.v_latest_arr_per_company` | **view**, one per company (on demand) | 25 |
 | `gold.v_quarterly_arr` | **view**, one per company × quarter (on demand) | 307 |
+| `gold.v_article_dates` | **view**, article date parts (on demand) | 750 |
 | `ops.unmatched_companies` | one per unresolved raw name | 5 |
 | `ops.article_quality` | one per article (parse/match audit) | 750 |
 | `ops.article_log` | one per article (create/update keys + last_modified) | 750 |
@@ -352,8 +355,9 @@ Key points:
 - Latest/quarterly views are deterministic: latest by
   `as_of_date DESC, effective load key DESC, article_id DESC`.
 - Exports: `gold/dim_company.csv`, `dim_article.csv`,
-  `fact_arr_observation.csv` and `ops/unmatched_companies.csv`. Views are not
-  materialized or exported.
+  `fact_arr_observation.csv`, `ops/unmatched_companies.csv`,
+  `ops/article_quality.csv`, `ops/article_log.csv` and `ops/load.csv`.
+  Views are not materialized or exported.
 - The AI export (`ai_articles_enriched.csv`) and embeddings are the next stage.
 
 Rebuild only gold:

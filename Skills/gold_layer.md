@@ -50,6 +50,7 @@ At scale this maps to `MERGE` by `article_id` and partition overwrite for facts.
 | `gold.fact_arr_observation` | one per valid ARR observation | `article_id` |
 | `gold.v_latest_arr_per_company` | **view**, one per company (on demand) | `company_key` |
 | `gold.v_quarterly_arr` | **view**, one per company × quarter (on demand) | (`company_key`, `quarter_start`) |
+| `gold.v_article_dates` | **view**, article date parts (on demand) | `article_id` |
 | `ops.unmatched_companies` | one per unresolved raw name | (`company_name_raw`, `match_status`) |
 
 `company_key` is a slug: `openai`, `spacex`, `amazon-web-services`,

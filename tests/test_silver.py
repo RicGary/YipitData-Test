@@ -308,6 +308,9 @@ def test_build_silver_types_and_flags(tmp_path: Path) -> None:
     assert count == 4
     assert quality_count == 4
     assert (bucket.silver / "articles.csv").is_file()
+    assert (bucket.ops / "article_quality.csv").is_file()
+    assert (bucket.ops / "article_log.csv").is_file()
+    assert (bucket.ops / "load.csv").is_file()
 
     second_build = build_silver(
         bucket, metadata_path=SAMPLES_DIR / "company_metadata.json"

@@ -3,6 +3,12 @@
 import re
 
 from src.build.queries_helpers import QUERIES
+from src.build.reference import (
+    metadata_path_for,
+    reference_fingerprint,
+    stored_fingerprint,
+    store_fingerprint,
+)
 from src.config import bucket_paths
 from src.db.connection import connect, export_table, init_schemas
 from src.resolution.company_matcher import load_company_metadata
@@ -85,11 +91,21 @@ def build_gold(paths=None, metadata_path=None, mode="incremental"):
         raise ValueError(f"unknown gold build mode: {mode}")
 
     paths = (paths or bucket_paths()).ensure()
-    metadata = load_company_metadata(metadata_path)
+    metadata_file = metadata_path_for(paths, metadata_path)
+    metadata = load_company_metadata(metadata_file)
+    fingerprint = reference_fingerprint(metadata_file)
 
     connection = connect(paths)
     try:
         init_schemas(connection)
+
+        if stored_fingerprint(connection, "silver") != fingerprint:
+            raise ValueError(
+                "silver was built with different reference data; "
+                "run `python main.py silver` before gold"
+            )
+        if mode == "incremental" and stored_fingerprint(connection, "gold") != fingerprint:
+            mode = "full"
 
         unmatched_names = [
             row[0]
@@ -119,6 +135,7 @@ def build_gold(paths=None, metadata_path=None, mode="incremental"):
                 changed = connection.execute(
                     "SELECT count(*) FROM silver.articles"
                 ).fetchall()[0][0]
+                store_fingerprint(connection, "gold", fingerprint)
             else:
                 # The dimension is small; refresh it fully so new external
                 # companies are available to the changed-article queries.

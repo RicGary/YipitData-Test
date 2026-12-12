@@ -84,6 +84,14 @@ CREATE TABLE IF NOT EXISTS silver.articles (
     update_key        BIGINT
 );
 
+-- One row per layer (silver, gold): fingerprint of the reference inputs the
+-- layer was last fully built with. A mismatch triggers a full rebuild.
+CREATE TABLE IF NOT EXISTS ops.build_state (
+    layer       VARCHAR PRIMARY KEY,
+    fingerprint VARCHAR NOT NULL,
+    updated_at  TIMESTAMP NOT NULL
+);
+
 -- One row per article: parse statuses, ambiguity flags and company match
 -- metadata. Kept out of the wide analytical tables.
 CREATE TABLE IF NOT EXISTS ops.article_quality (
@@ -141,9 +149,21 @@ CREATE TABLE IF NOT EXISTS gold.dim_article (
     update_key      BIGINT
 );
 
--- One row per valid ARR observation. Ambiguous companies are kept with a NULL
--- company_key so no observation is silently dropped. No statuses or load-level
--- lineage are duplicated here.
+-- Date parts exposed as a view: no redundant columns in dim_article, but
+-- year/quarter/month remain queryable for filters and analysis.
+CREATE OR REPLACE VIEW gold.v_article_dates AS
+SELECT
+    article_id,
+    published_date,
+    EXTRACT(YEAR FROM published_date)::INTEGER AS published_year,
+    EXTRACT(QUARTER FROM published_date)::INTEGER AS published_quarter,
+    EXTRACT(MONTH FROM published_date)::INTEGER AS published_month
+FROM gold.dim_article;
+
+-- One row per valid ARR observation with a valid published_date (an observation
+-- without a date cannot be placed in time, so it stays in silver/ops only).
+-- Ambiguous companies are kept with a NULL company_key. No statuses or
+-- load-level lineage are duplicated here.
 CREATE TABLE IF NOT EXISTS gold.fact_arr_observation (
     article_id     VARCHAR PRIMARY KEY,
     company_key    VARCHAR,

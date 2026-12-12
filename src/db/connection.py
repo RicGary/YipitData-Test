@@ -19,6 +19,7 @@ DERIVED_TABLES = (
     "gold.latest_arr_per_company",
     "gold.quarterly_arr",
     "ops.unmatched_companies",
+    "ops.build_state",
 )
 
 

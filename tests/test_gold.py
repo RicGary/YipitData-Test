@@ -128,6 +128,11 @@ def test_dim_article(gold_bucket) -> None:
     assert row[7] == 0
     assert fetch(
         bucket,
+        "SELECT published_year, published_quarter, published_month "
+        "FROM gold.v_article_dates WHERE article_id = 'ART0001'",
+    )[0] == (2020, 1, 2)
+    assert fetch(
+        bucket,
         "SELECT arr_parse_status FROM ops.article_quality "
         "WHERE article_id = 'ART0001'",
     )[0][0] == "MISSING"

@@ -266,6 +266,7 @@ QUERIES = {
         LEFT JOIN gold.dim_company c
             ON c.company_name = COALESCE(s.company_name, s.company_name_raw)
         WHERE q.arr_parse_status = 'VALID'
+          AND s.published_date IS NOT NULL
     """,
     # Clears the unmatched report before the full refresh.
     "gold_delete_unmatched": "DELETE FROM ops.unmatched_companies",
@@ -345,5 +346,6 @@ QUERIES = {
         LEFT JOIN gold.dim_company c
             ON c.company_name = COALESCE(s.company_name, s.company_name_raw)
         WHERE q.arr_parse_status = 'VALID'
+          AND s.published_date IS NOT NULL
     """,
 }

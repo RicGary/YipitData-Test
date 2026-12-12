@@ -360,8 +360,9 @@ Order: exact canonical → alias map → normalized exact (lowercase, strip
 - Bucket created with sample CSV in `landing/inbox` and metadata in `reference`;
   `bronze.articles_raw` loaded (750 rows); `silver.articles` built (750);
   `ops.article_quality` and `ops.article_log` 750 rows; gold built (25
-  companies, 750 articles, 558 observations, 5 unmatched); latest/quarterly are
-  on-demand views; 4 gold/ops CSVs exported.
+  companies, 750 articles, 558 observations, 5 unmatched); latest/quarterly and
+  date parts are on-demand views; 9 CSVs exported (bronze, silver, 3 ops, 3 gold,
+  unmatched).
 - Invalid files are quarantined in `landing/failed/` with `.error.txt`.
 - 189 tests passing.
 - Schema version: `5` (`ops.schema_version`).

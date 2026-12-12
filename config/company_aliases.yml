@@ -28,6 +28,13 @@ aliases:
   "Stripe Inc.": "Stripe"
   "xAI": "SpaceX"
   "SpaceXSI": "SpaceX"
-  # This could refer to SpaceX as a joke, so we mark it as AMBIGUOUS.
-  "The Boring Company / SpaceX": "AMBIGUOUS"
   "xAI": "SpaceX"
+
+  # Unmatched companies that need manual review.
+  # "Perplexity AI": "Perplexity AI"
+  # "Mistral AI": "Mistral AI"
+  # This could refer to SpaceX as a joke, so marked it as AMBIGUOUS.
+  "The Boring Company / SpaceX": "AMBIGUOUS"
+  # "ShalomAi": "ShalomAi"
+  # "Cohere": "Cohere"
+  # "Hugging Face": "Hugging Face"

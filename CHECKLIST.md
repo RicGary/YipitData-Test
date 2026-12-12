@@ -1,0 +1,123 @@
+# Assignment Checklist
+
+Last updated: 2026-12-12
+Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
+
+---
+
+## Required (non-bonus)
+
+- [ ] **`ai_articles_enriched.csv`** with the required columns.
+  - Filter: `(category = 'AI_ML' OR industry_std = 'AI_ML')`
+    AND `published_date` in 2022–2024
+    AND `arr_usd > 50_000_000`.
+  - Columns: `article_id, title, company_name, published_date, category,
+    arr_usd, summary, url, industry, founded_year, headquarters,
+    employee_count, is_public, stock_ticker, company_age,
+    company_size_category, embedding`.
+  - `embedding` is required in the CSV (semantic search itself is bonus).
+- [ ] **AI filter** as code (function/CLI/view) — currently no AI-specific
+  filter exists.
+- [ ] **Industry filter** as function/CLI/view — metadata `industry` is in
+  `gold.dim_company`, but there is no convenience filter.
+- [x] **One CSV per modeled table.**
+  - `bronze/articles_raw.csv`
+  - `silver/articles.csv`
+  - `ops/article_quality.csv`
+  - `ops/article_log.csv`
+  - `ops/load.csv`
+  - `gold/dim_company.csv`
+  - `gold/dim_article.csv`
+  - `gold/fact_arr_observation.csv`
+  - `ops/unmatched_companies.csv`
+  - Views (`gold.v_*`) are not materialized and have no CSV by design.
+- [x] **Year / quarter / month view:** `gold.v_article_dates`
+  (`article_id`, `published_date`, `published_year`, `published_quarter`,
+  `published_month`), derived from `published_date`.
+- [ ] **Data Architecture Document** (`docs/DATA_ARCHITECTURE.md`): model, grain,
+  keys, lineage, invalid handling, latest/quarterly views, backfills/schema
+  changes, local → cloud path.
+- [!] **README**: has install/run/tests, but still needs system requirements and
+  usage/query examples in the README itself (currently in `docs/RUNNING.md`).
+- [ ] **`requirements.txt` bonus dependencies** (`numpy`,
+  `sentence-transformers` or equivalent) — pending the embedding stage.
+- [ ] **Test coverage measurement** (`pytest --cov` or equivalent).
+- [!] **Generated CSVs as deliverables:** currently in
+  `D:\Temp\YipitDataBucket`, outside the repo. Decide whether to copy the
+  required outputs into the repository for submission.
+
+---
+
+## Reviewer findings
+
+1. [x] **Uncommitted alias change broke 11 tests.**
+   `"The Boring Company / SpaceX": "AMBIGUOUS"` was commented out; restored.
+   `python -m pytest -q` is green again.
+2. [x] **Metadata update breaks Gold.** Silver and gold now store a
+   fingerprint of `company_metadata.json` and the YAML configs in
+   `ops.build_state`. A change forces a full rebuild of that layer, so
+   `company_age` and match statuses are refreshed. Gold refuses to run if silver
+   was built with different reference data (`run` always runs silver first).
+   Also: the default metadata path now comes from the bucket passed in, not
+   from the environment bucket.
+3. [x] **Valid revenue + invalid date enters fact and views.** The fact now
+   requires a valid `published_date`. Such observations stay in `silver.articles`
+   and `ops.article_quality` (`arr_parse_status=VALID`,
+   `date_parse_status=INVALID`) and are not placed in time.
+4. [x] **Samples outside Git but required by code.** Removed `/Samples` from
+   `.gitignore`. `Samples/` must be committed (`git add Samples`), which is not
+   done yet.
+
+---
+
+## Bonus (not required for the non-bonus checklist)
+
+- [ ] Embeddings (`all-MiniLM-L6-v2` or equivalent).
+- [ ] `find_similar_articles` + cosine similarity.
+- [ ] Hybrid DuckDB search (SQL filters + vector similarity).
+- [ ] `top_similar_articles` (top 3, excluding self).
+
+---
+
+## Done (non-bonus)
+
+- [x] Bronze ingestion: append-only, file hash, lineage, idempotent.
+- [x] Silver: typed/validated, incremental upsert, quality/log tables.
+- [x] Gold: dims, ARR fact, unmatched report, incremental updates.
+- [x] Revenue/ARR parser (currencies, ranges, multipliers, statuses).
+- [x] Date parser (six families, feasibility-first ambiguity policy).
+- [x] Category taxonomy (19 → 7, config-driven).
+- [x] Company resolution (exact/alias/normalized/fuzzy, ambiguous, unmatched).
+- [x] Metadata enrichment (industry, founded year, HQ, employees,
+  public/private, ticker, size category, company age).
+- [x] Latest/quarterly as on-demand views.
+- [x] Incremental processing + `--full` rebuild + schema versioning.
+- [x] `ops.load` + `create_key`/`update_key` + `ops.article_log.last_modified`.
+- [x] `landing/inbox → processing → archive` lifecycle; invalid files to
+  `failed/` with `.error.txt`.
+- [x] Tests: 193 passing.
+
+---
+
+## Next steps
+
+1. Implement `ai_articles_enriched.csv` + embeddings.
+2. Write `docs/DATA_ARCHITECTURE.md`.
+3. Fix reviewer findings 2–4.
+4. README final pass (system requirements, usage examples), requirements,
+   coverage measurement, CSV deliverables decision.
+5. Bonus: semantic search / hybrid / top similar; optional Docker/Airflow/
+   dashboard (not required by the PDF).
+
+---
+
+## Verification
+
+```powershell
+python -m pytest -q
+python main.py run
+```
+
+Expected baseline (sample + current test batches may change totals):
+193 tests, bronze/silver 750 sample rows, gold 25 companies / 558 facts,
+latest/quarterly views 25 / 307, 5 unmatched.

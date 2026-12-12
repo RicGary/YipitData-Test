@@ -11,6 +11,12 @@ in bronze.
 """
 
 from src.build.queries_helpers import QUERIES
+from src.build.reference import (
+    metadata_path_for,
+    reference_fingerprint,
+    stored_fingerprint,
+    store_fingerprint,
+)
 from src.config import bucket_paths
 from src.db.connection import connect, export_table, init_schemas
 from src.parsing.categories import parse_category
@@ -33,19 +39,25 @@ def _parse_word_count(raw):
 def build_silver(paths=None, metadata_path=None, mode="incremental"):
     """Build ``silver.articles`` from bronze.
 
-    ``mode="incremental"`` (default) processes only new or newer articles.
-    ``mode="full"`` rebuilds the whole table (use after a logic/config change).
+    ``mode="incremental"`` (default) processes only new or newer articles, unless
+    the reference data (metadata or YAML configs) changed since the last full
+    build; then it rebuilds fully. ``mode="full"`` always rebuilds the table.
     """
     if mode not in {"incremental", "full"}:
         raise ValueError(f"unknown silver build mode: {mode}")
 
     paths = (paths or bucket_paths()).ensure()
-    resolver = load_resolver(metadata_path)
+    metadata_file = metadata_path_for(paths, metadata_path)
+    resolver = load_resolver(metadata_file)
+    fingerprint = reference_fingerprint(metadata_file)
 
     connection = connect(paths)
     try:
         init_schemas(connection)
         connection.execute(QUERIES["ops_ensure_loads"])
+
+        if mode == "incremental" and stored_fingerprint(connection, "silver") != fingerprint:
+            mode = "full"
 
         source_query = (
             "silver_latest_bronze_articles"
@@ -147,6 +159,8 @@ def build_silver(paths=None, metadata_path=None, mode="incremental"):
                         connection.execute(QUERIES["ops_log_insert_all"])
                     else:
                         connection.execute(QUERIES["ops_log_insert_changed"])
+                if mode == "full":
+                    store_fingerprint(connection, "silver", fingerprint)
                 connection.execute("COMMIT")
             except Exception:
                 connection.execute("ROLLBACK")
@@ -164,6 +178,28 @@ def build_silver(paths=None, metadata_path=None, mode="incremental"):
         export_table(
             connection, "silver.articles", export_path, order_by="article_id"
         )
+
+        quality_export = paths.ops / "article_quality.csv"
+        log_export = paths.ops / "article_log.csv"
+        load_export = paths.ops / "load.csv"
+        export_table(
+            connection,
+            "ops.article_quality",
+            quality_export,
+            order_by="article_id",
+        )
+        export_table(
+            connection,
+            "ops.article_log",
+            log_export,
+            order_by="article_id",
+        )
+        export_table(
+            connection,
+            "ops.load",
+            load_export,
+            order_by="load_key",
+        )
     finally:
         connection.close()
 
@@ -173,4 +209,10 @@ def build_silver(paths=None, metadata_path=None, mode="incremental"):
         "arr_valid": arr_valid,
         "mode": mode,
         "export_path": export_path,
+        "exports": {
+            "silver": export_path,
+            "article_quality": quality_export,
+            "article_log": log_export,
+            "load": load_export,
+        },
     }

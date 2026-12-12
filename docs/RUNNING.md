@@ -141,7 +141,7 @@ Run from the repository root:
 python -m pytest -q
 ```
 
-Current suite: **189 tests**.
+Current suite: **193 tests**.
 
 | Test file | Command | Covers |
 |---|---|---|
@@ -297,7 +297,8 @@ Inspect the artifact: `D:\Temp\YipitDataBucket\bronze\articles_raw.csv`.
 python main.py silver
 ```
 
-Inspect the artifact: `D:\Temp\YipitDataBucket\silver\articles.csv`.
+Inspect the artifacts: `silver/articles.csv`, `ops/article_quality.csv`,
+`ops/article_log.csv`, `ops/load.csv`.
 
 ### Gold
 
@@ -314,9 +315,12 @@ gold export dir:   D:\Temp\YipitDataBucket\gold
 ```
 
 Artifacts: `gold/dim_company.csv`, `gold/dim_article.csv`,
-`gold/fact_arr_observation.csv` and `ops/unmatched_companies.csv`.
+`gold/fact_arr_observation.csv`, `ops/unmatched_companies.csv`,
+`ops/article_quality.csv`, `ops/article_log.csv` and `ops/load.csv`.
 Latest/quarterly are views (`gold.v_latest_arr_per_company`,
 `gold.v_quarterly_arr`) computed on demand; they are not exported.
+`gold.v_article_dates` exposes `published_year`, `published_quarter` and
+`published_month` derived from `published_date`.
 
 ---
 
@@ -348,6 +352,12 @@ SELECT s.article_id, s.create_key, s.update_key, l.source_file, l.ingested_at
 FROM silver.articles s
 LEFT JOIN ops.load l
   ON l.load_key = COALESCE(NULLIF(s.update_key, 0), s.create_key)
+LIMIT 20;
+
+-- date parts (view)
+SELECT article_id, published_date, published_year, published_quarter,
+       published_month
+FROM gold.v_article_dates
 LIMIT 20;
 
 -- gold: ARR over time
@@ -386,7 +396,7 @@ python -c "import duckdb; c=duckdb.connect('D:/Temp/YipitDataBucket/warehouse/te
 
 | Check | Expected |
 |---|---|
-| Python tests | 189 passed |
+| Python tests | 193 passed |
 | Bronze rows | 750 |
 | Silver rows | 750 |
 | `ops.article_quality` rows | 750 |

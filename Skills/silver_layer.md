@@ -144,6 +144,9 @@ silver export:  D:\Temp\YipitDataBucket\silver\articles.csv
 > DuckDB is single-writer. Disconnect DBeaver (or any process holding
 > `warehouse/tech_news.duckdb`) before running; reconnect afterwards.
 
+Also exported by this layer: `ops/article_quality.csv`,
+`ops/article_log.csv` and `ops/load.csv`.
+
 Inspect in DBeaver:
 
 ```sql
