@@ -5,7 +5,7 @@
 # Decimal (no binary float artifacts).
 #
 # Changing a rate here does not rewrite history: the rate used is stored per
-# ARR observation (fx_rate_used) in silver/gold.
+# article in silver.articles.fx_rate (gold keeps only USD values).
 currencies:
   USD:
     symbol: "$"

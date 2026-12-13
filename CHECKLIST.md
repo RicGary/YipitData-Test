@@ -39,9 +39,10 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 - [x] **Year / quarter / month view:** `gold.v_article_dates`
   (`article_id`, `published_date`, `published_year`, `published_quarter`,
   `published_month`), derived from `published_date`.
-- [ ] **Data Architecture Document** (`docs/DATA_ARCHITECTURE.md`): model, grain,
-  keys, lineage, invalid handling, latest/quarterly views, backfills/schema
-  changes, local → cloud path.
+- [x] **Data Architecture Document** (`docs/DATA_ARCHITECTURE.md`): complete draft.
+  Covers layers, grain, keys, parsing rules, invalid records, lineage query,
+  run/crash behavior, backfills, schema changes and the cloud path. Open items
+  in section 13 (incomplete rows, removed articles, parser versioning).
 - [!] **README**: has install/run/tests, but still needs system requirements and
   usage/query examples in the README itself (currently in `docs/RUNNING.md`).
 - [x] **`requirements.txt` embedding dependency**: `fastembed==0.9.1` (ONNX,
@@ -73,6 +74,9 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 4. [x] **Samples outside Git but required by code.** Removed `/Samples` from
    `.gitignore`; `Samples/` is tracked in Git (PDF, `company_metadata.json`,
    `tech_news.csv`).
+5. [x] **Incomplete rows accepted silently.** A row with a blank `article_id`, or
+   with fewer fields than the header, now rejects the whole file (to `failed/`,
+   with the row numbers in `.error.txt`). See `docs/DATA_ARCHITECTURE.md` 7.4.
 
 ---
 
@@ -101,7 +105,8 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 - [x] `ops.load` + `create_key`/`update_key` + `ops.article_log.last_modified`.
 - [x] `landing/inbox → processing → archive` lifecycle; invalid files to
   `failed/` with `.error.txt`.
-- [x] Tests: 197 passing.
+- [x] Tests: 200 passing.
+- [x] Archive folders named by UTC run time (`YYYY-MM-DD_HH-MM-SS`), not a random id.
 
 ---
 
@@ -122,7 +127,7 @@ python -m pytest -q
 python main.py run
 ```
 
-Last verified: 2026-12-12 — `python -m pytest -q` → **197 passed**.
+Last verified: 2026-12-12 — `python -m pytest -q` → **200 passed**.
 After `python main.py run`, also run `python main.py export-ai` (loads the model).
 
 Expected baseline (sample + current test batches may change totals):

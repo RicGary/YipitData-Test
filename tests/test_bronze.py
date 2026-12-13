@@ -7,7 +7,7 @@ import pytest
 
 from src.build.bronze import EXPECTED_COLUMNS, load_articles
 from src.config import Bucket, SAMPLES_DIR
-from src.db.connection import connect
+from src.db.connection import connect, initialize_warehouse
 
 
 def write_batch(path, rows):
@@ -97,6 +97,57 @@ def test_rejects_unexpected_columns(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="unexpected columns"):
         load_articles(source, bucket)
+
+
+def test_row_without_article_id_rejects_the_file(tmp_path: Path) -> None:
+    bucket = initialize_warehouse(Bucket(tmp_path / "bucket").ensure())
+    source = bucket.inbox / "batch.csv"
+    write_batch(
+        source,
+        [
+            ["ART0001", "Title A", "OpenAI", "2023-01-01", "AI/ML", "$1.0M",
+             "Summary", "https://example.com/1", "John", "10"],
+            ["   ", "No id", "OpenAI", "2023-01-01", "AI/ML", "$1.0M",
+             "Summary", "https://example.com/2", "John", "10"],
+        ],
+    )
+
+    with pytest.raises(ValueError, match="1 row\\(s\\) without article_id: 2"):
+        load_articles(source, bucket)
+
+    connection = connect(bucket, read_only=True)
+    try:
+        stored = connection.execute(
+            "SELECT count(*) FROM bronze.articles_raw"
+        ).fetchone()[0]
+        loads = connection.execute("SELECT count(*) FROM ops.load").fetchone()[0]
+    finally:
+        connection.close()
+    assert stored == 0
+    assert loads == 1
+
+
+def test_row_with_fewer_fields_rejects_the_file(tmp_path: Path) -> None:
+    bucket = initialize_warehouse(Bucket(tmp_path / "bucket").ensure())
+    source = bucket.inbox / "short.csv"
+    source.write_text(
+        ",".join(EXPECTED_COLUMNS)
+        + "\nART0001,Title,OpenAI,2023-01-01,AI/ML,$1.0M,Summary,url,John,10\n"
+        + "ART0002,Title,OpenAI\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="row 2 has fewer fields"):
+        load_articles(source, bucket)
+
+    connection = connect(bucket, read_only=True)
+    try:
+        stored = connection.execute(
+            "SELECT count(*) FROM bronze.articles_raw"
+        ).fetchone()[0]
+    finally:
+        connection.close()
+    assert stored == 0
 
 
 @pytest.mark.skipif(

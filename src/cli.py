@@ -8,6 +8,7 @@ import argparse
 import shutil
 import sys
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 import duckdb
@@ -78,8 +79,8 @@ def cmd_run(args):
     if not files:
         print(f"no CSV files found in {paths.inbox}")
 
-    batch_id = uuid.uuid4().hex[:8]
-    archive_dir = paths.archive / batch_id
+    batch_started = datetime.now(timezone.utc)
+    archive_dir = paths.archive / batch_started.strftime("%Y-%m-%d_%H-%M-%S")
     processed = []
     failed = []
 

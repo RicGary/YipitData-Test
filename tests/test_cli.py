@@ -1,4 +1,5 @@
 import csv
+import re
 import shutil
 from pathlib import Path
 
@@ -59,6 +60,31 @@ def test_run_command_ingests_sample(monkeypatch, tmp_path: Path) -> None:
 
     assert count == 750
     assert gold_count == 558
+
+
+def test_archive_folder_is_named_by_run_time(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("YIPIT_BUCKET", str(tmp_path / "bucket"))
+
+    bucket = Bucket(tmp_path / "bucket").ensure()
+    shutil.copy2(
+        SAMPLES_DIR / "company_metadata.json",
+        bucket.reference / "company_metadata.json",
+    )
+    good = bucket.inbox / "01_good.csv"
+    with good.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(EXPECTED_COLUMNS)
+        writer.writerow(
+            ["ART9001", "Good", "OpenAI", "2024-01-01", "AI/ML", "$100.0M",
+             "Summary", "https://example.com/9001", "John", "100"]
+        )
+
+    assert main(["run"]) == 0
+
+    folders = [path.name for path in bucket.archive.iterdir() if path.is_dir()]
+    assert len(folders) == 1
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}", folders[0])
+    assert (bucket.archive / folders[0] / "01_good.csv").is_file()
 
 
 def test_run_quarantines_bad_file(monkeypatch, tmp_path: Path) -> None:

@@ -40,23 +40,39 @@ def file_sha256(path):
 
 
 def read_rows(path):
-    """Read the source CSV, validating the expected column set."""
+    """Read the source CSV. Any structural or key problem rejects the whole file.
+
+    A wrong header, an extra or missing field, or a row without ``article_id``
+    raises ``ValueError``; nothing from the file is loaded.
+    """
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         fieldnames = tuple(reader.fieldnames or ())
         missing = [column for column in EXPECTED_COLUMNS if column not in fieldnames]
         extra = [column for column in fieldnames if column not in EXPECTED_COLUMNS]
-        
+
         if missing or extra:
             raise ValueError(
                 f"{path.name}: unexpected columns; missing={missing}, extra={extra}"
             )
 
         rows = []
+        blank_ids = []
         for row_number, row in enumerate(reader, start=1):
             if None in row:
                 raise ValueError(f"{path.name}: row {row_number} has extra fields")
+            if None in row.values():
+                raise ValueError(f"{path.name}: row {row_number} has fewer fields")
+            if not (row["article_id"] or "").strip():
+                blank_ids.append(row_number)
             rows.append((row_number, row))
+
+    if blank_ids:
+        shown = ", ".join(str(number) for number in blank_ids[:20])
+        more = f" (and {len(blank_ids) - 20} more)" if len(blank_ids) > 20 else ""
+        raise ValueError(
+            f"{path.name}: {len(blank_ids)} row(s) without article_id: {shown}{more}"
+        )
     return rows
 
 
