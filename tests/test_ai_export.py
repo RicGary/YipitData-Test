@@ -2,8 +2,9 @@ import csv
 import json
 from pathlib import Path
 
-from src.build.ai_export import EXPORT_COLUMNS, embedding_text, export_ai_articles
+from src.build.ai_export import EXPORT_COLUMNS, export_ai_articles
 from src.build.bronze import EXPECTED_COLUMNS, load_articles
+from src.build.embeddings import embedding_text
 from src.build.gold import build_gold
 from src.build.silver import build_silver
 from src.config import Bucket, SAMPLES_DIR
@@ -78,16 +79,10 @@ def test_export_without_matches_writes_header_only(tmp_path: Path) -> None:
         tmp_path,
         [("NOT_AI", "FinTech", "Stripe", "2023-01-01", "$100.0M")],
     )
-    calls = []
 
-    def recording_embedder(texts):
-        calls.append(texts)
-        return fake_embedder(texts)
-
-    result = export_ai_articles(bucket, embedder=recording_embedder)
+    result = export_ai_articles(bucket, embedder=fake_embedder)
 
     assert result["rows"] == 0
-    assert calls == []
     header, rows = read_export(result["path"])
     assert tuple(header) == EXPORT_COLUMNS
     assert rows == []

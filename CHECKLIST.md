@@ -40,10 +40,11 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 - [x] **README:** rewritten. Covers system requirements (Python 3.13, Windows),
   installation, commands (including `export-ai`), how to regenerate all outputs,
   example queries, outputs, tests and coverage.
-- [x] **`requirements.txt`:** `fastembed==0.9.1` (embedding, no PyTorch) and
-  `pytest-cov==7.1.0`.
-- [x] **Test coverage measured:** `python -m pytest --cov=src` → 87% total.
-  Lowest: `src/cli.py` (64%), `src/build/ai_export.py` (real model not loaded).
+- [x] **`requirements.txt`:** `fastembed==0.9.1` (embedding, no PyTorch),
+  `numpy==2.5.5` (cosine similarity) and `pytest-cov==7.1.0`.
+- [x] **Test coverage measured:** `python -m pytest --cov=src` → 88% total.
+  Lowest: `src/cli.py` (64%); `ai_export.py` and `semantic.py` are at 100% with a
+  fake embedder (the real model is not loaded in tests).
 - [x] **Generated CSVs as deliverables:** copied to `outputs/` (not committed).
   `ai_articles_enriched.csv` at the top, the modeled tables in `bronze/`,
   `silver/`, `gold/`, `ops/`. Refresh steps in README. Regenerated from the
@@ -79,12 +80,17 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 
 ---
 
-## Bonus (not in scope right now)
+## Bonus (done)
 
-- [ ] Embeddings stored for search (the CSV already has them).
-- [ ] `find_similar_articles` + cosine similarity.
-- [ ] Hybrid DuckDB search (SQL filters + vector similarity).
-- [ ] `top_similar_articles` (top 3, excluding self).
+- [x] Embeddings of `title + summary` (all-MiniLM-L6-v2 via fastembed), in
+  `ai_articles_enriched.csv`. Corpus for similarity: all silver articles.
+- [x] `find_similar_articles(query_text, top_k=5)` in `src/build/semantic.py`,
+  cosine similarity via normalized vectors.
+- [x] `top_similar_articles` (top 3, excluding self) as a JSON column in
+  `ai_articles_enriched.csv`.
+- [x] Hybrid DuckDB search: optional `category`, `industry_std`, `date_from`,
+  `date_to` and `min_arr` filters applied over `gold.v_arr_observations` before
+  ranking the matching articles by similarity.
 
 ---
 
@@ -105,7 +111,7 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 - [x] `landing/inbox → processing → archive` lifecycle; invalid files to
   `failed/` with `.error.txt`.
 - [x] Archive folders named by UTC run time (`YYYY-MM-DD_HH-MM-SS`).
-- [x] Tests: 202 passing.
+- [x] Tests: 209 passing.
 
 ---
 
@@ -113,7 +119,8 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 
 1. Optional: raise coverage in `src/cli.py` (`silver`, `gold`, `info`,
    `export-ai` commands).
-2. Bonus, later: semantic search and top similar articles.
+2. Optional: store the embeddings in the warehouse so similarity search does not
+   recompute them on every call.
 
 ---
 
@@ -126,7 +133,7 @@ python main.py run
 python main.py export-ai
 ```
 
-Last verified: 2026-12-12 — `python -m pytest -q` → **202 passed**; coverage 87%.
+Last verified: 2026-12-12 — `python -m pytest -q` → **209 passed**; coverage 88%.
 
 Expected baseline (sample only, fresh bucket):
 bronze 750, silver 750, gold 25 companies / 558 observations, latest/quarterly

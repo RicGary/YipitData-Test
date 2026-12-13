@@ -1,18 +1,18 @@
-"""Export ``ai_articles_enriched.csv``: the AI filter view plus a text embedding.
+"""Export ``ai_articles_enriched.csv``: the AI filter view plus embeddings.
 
-The embedding is computed from ``title + summary`` with all-MiniLM-L6-v2 through
-fastembed (ONNX runtime, no PyTorch). The model is loaded only when this export
-runs, so the rest of the pipeline does not need it.
+Each AI article gets its embedding (title + summary, normalized) and the ids of
+its three most similar articles among all silver articles. The model is loaded
+only when this export runs, so the rest of the pipeline does not need it.
 """
 
 import csv
 import json
 import os
 
+from src.build.embeddings import embed_texts
+from src.build.semantic import build_corpus, top_similar
 from src.config import bucket_paths
 from src.db.connection import connect
-
-EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 EXPORT_COLUMNS = (
     "article_id",
@@ -32,19 +32,10 @@ EXPORT_COLUMNS = (
     "company_age",
     "company_size_category",
     "embedding",
+    "top_similar_articles",
 )
 
-
-def embedding_text(title, summary):
-    return " ".join(part for part in (title, summary) if part)
-
-
-def embed_texts(texts):
-    """Return one embedding vector (list of floats) per text."""
-    from fastembed import TextEmbedding
-
-    model = TextEmbedding(model_name=EMBEDDING_MODEL)
-    return [vector.tolist() for vector in model.embed(texts)]
+TOP_SIMILAR_COUNT = 3
 
 
 def export_ai_articles(paths=None, embedder=None):
@@ -59,25 +50,30 @@ def export_ai_articles(paths=None, embedder=None):
     connection = connect(paths, read_only=True)
     try:
         rows = connection.execute(
-            f"SELECT {', '.join(EXPORT_COLUMNS[:-1])} "
+            f"SELECT {', '.join(EXPORT_COLUMNS[:16])} "
             "FROM gold.v_ai_articles ORDER BY article_id"
         ).fetchall()
+        ids, vectors = build_corpus(connection, embedder)
     finally:
         connection.close()
 
-    title_index = EXPORT_COLUMNS.index("title")
-    summary_index = EXPORT_COLUMNS.index("summary")
-    texts = [
-        embedding_text(row[title_index], row[summary_index]) for row in rows
-    ]
-    vectors = embedder(texts) if texts else []
+    position = {article_id: i for i, article_id in enumerate(ids)}
+    neighbours = top_similar(ids, vectors, TOP_SIMILAR_COUNT) if ids else {}
 
     path = paths.gold / "ai_articles_enriched.csv"
     temporary = path.with_name(path.name + ".tmp")
     with temporary.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(EXPORT_COLUMNS)
-        for row, vector in zip(rows, vectors):
-            writer.writerow([*row, json.dumps(vector)])
+        for row in rows:
+            article_id = row[0]
+            vector = vectors[position[article_id]].tolist()
+            writer.writerow(
+                [
+                    *row,
+                    json.dumps(vector),
+                    json.dumps(neighbours[article_id]),
+                ]
+            )
     os.replace(temporary, path)
     return {"path": path, "rows": len(rows)}

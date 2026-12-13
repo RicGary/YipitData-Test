@@ -368,6 +368,13 @@ still in bronze and can be queried by `article_id`.
 and writes `gold/ai_articles_enriched.csv`. It is kept out of `run` so ingestion
 does not depend on the model.
 
+Similarity search is on demand too. `find_similar_articles` embeds the silver
+articles at call time and ranks them by cosine similarity; the vectors are not
+stored in the warehouse. Its optional filters (`category`, `industry_std`,
+`date_from`, `date_to`, `min_arr`) run first over `gold.v_arr_observations`, so
+only matching articles are embedded and ranked. This is the hybrid search. The
+AI export persists vectors and each article's top-3 neighbours only in its CSV.
+
 ### 9.2 Where a crash leaves things
 
 | Crash point | State after the crash | What the next run does |

@@ -144,14 +144,15 @@ Run from the repository root:
 python -m pytest -q
 ```
 
-Current suite: **202 tests**. Coverage (`pytest-cov`, in `requirements.txt`):
+Current suite: **209 tests**. Coverage (`pytest-cov`, in `requirements.txt`):
 
 ```powershell
 python -m pytest --cov=src --cov-report=term-missing
 ```
 
-Measured total: 87%. Lowest: `src/cli.py` (64%) and `src/build/ai_export.py` (the
-real model is not loaded in tests).
+Measured total: 88%. Lowest: `src/cli.py` (64%), where the `silver`, `gold`,
+`info` and `export-ai` commands are not tested. The embedding modules use a fake
+embedder in tests, so the real model is not loaded.
 
 | Test file | Command | Covers |
 |---|---|---|
@@ -164,7 +165,10 @@ real model is not loaded in tests).
 | `tests/test_company_matcher.py` | `python -m pytest tests/test_company_matcher.py -q` | Exact/alias/fuzzy, ambiguous, unmatched, metadata issues, full sample |
 | `tests/test_silver.py` | `python -m pytest tests/test_silver.py -q` | Typed columns, statuses, ranges, idempotency, full sample |
 | `tests/test_gold.py` | `python -m pytest tests/test_gold.py -q` | Dims, fact, latest/quarterly views, unmatched, idempotency, full sample |
-| `tests/test_cli.py` | `python -m pytest tests/test_cli.py -q` | `init` / `seed` / `run` / `silver` / `gold` CLI flow |
+| `tests/test_ai_export.py` | `python -m pytest tests/test_ai_export.py -q` | AI export columns, embeddings (fake embedder), empty export |
+| `tests/test_semantic.py` | `python -m pytest tests/test_semantic.py -q` | `find_similar_articles`, hybrid filters (category/date/ARR), empty result, `top_similar` excludes self, AI export neighbours |
+| `tests/test_reference.py` | `python -m pytest tests/test_reference.py -q` | Metadata fingerprint rebuild, stale-silver refusal, invalid-date fact rule |
+| `tests/test_cli.py` | `python -m pytest tests/test_cli.py -q` | `init` / `seed` / `run` / `silver` / `gold` CLI flow, archive folder naming |
 
 Single test or single parameter:
 
@@ -409,7 +413,7 @@ python -c "import duckdb; c=duckdb.connect('D:/Temp/YipitDataBucket/warehouse/te
 
 | Check | Expected |
 |---|---|
-| Python tests | 202 passed |
+| Python tests | 209 passed |
 | Bronze rows | 750 |
 | Silver rows | 750 |
 | `ops.article_quality` rows | 750 |

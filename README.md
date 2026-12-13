@@ -6,8 +6,9 @@ implementation of the YipitData Data Engineering assignment (July 2026).
 
 > **Status:** the non-bonus requirements are implemented: ingestion, cleaning,
 > company resolution, the gold model, the AI article export with embeddings, and
-> the industry filter. Semantic search (bonus) is not implemented yet. See
-> `CHECKLIST.md` for the open items.
+> the industry filter. Bonus: similarity search (`find_similar_articles`),
+> `top_similar_articles` in the AI export, and hybrid DuckDB search (SQL filters
+> plus vector similarity). See `CHECKLIST.md`.
 
 Documentation:
 
@@ -107,7 +108,7 @@ modeled table:
 | `gold/dim_company.csv` | one company | metadata and company attributes |
 | `gold/dim_article.csv` | one article | title, date, category, company age |
 | `gold/fact_arr_observation.csv` | one valid ARR observation | `arr_usd`, range bounds, company key |
-| `gold/ai_articles_enriched.csv` | one AI article | required AI export, with `embedding` |
+| `gold/ai_articles_enriched.csv` | one AI article | required AI export, with `embedding` and `top_similar_articles` |
 | `ops/article_quality.csv` | one article | parse and match statuses |
 | `ops/article_log.csv` | one article | create/update keys and `last_modified` |
 | `ops/load.csv` | one loaded file | file hash, timestamp, run id |
@@ -139,6 +140,57 @@ foreach ($f in "bronze\articles_raw.csv", "silver\articles.csv",
 
 Articles of companies marked `AMBIGUOUS` are included when they match the rules,
 with `company_name` set to the raw name.
+
+Two columns come from the embeddings. Both use every silver article as the
+corpus, not only the AI ones:
+
+- `embedding`: the vector of `title + summary` from all-MiniLM-L6-v2, normalized
+  to length 1 (384 numbers, stored as JSON).
+- `top_similar_articles`: the three most similar other articles by cosine
+  similarity (JSON list of article ids, best first). An article is never its own
+  neighbour.
+
+## Similarity search
+
+```python
+from src.build.semantic import find_similar_articles
+
+find_similar_articles("AI chip shortage", top_k=5)
+# [('ART0123', 0.61), ('ART0457', 0.58), ...]   # (article_id, cosine score)
+```
+
+The function embeds every silver article on each call, so it takes a few seconds.
+Embeddings are not stored in the warehouse; the AI export is the only persisted
+output.
+
+### Hybrid search (SQL filters + similarity)
+
+The same function accepts optional filters, applied in DuckDB over
+`gold.v_arr_observations` before the similarity ranking. Only the matching
+articles are embedded and compared, so the result is "most similar articles that
+also satisfy the filters":
+
+```python
+find_similar_articles(
+    "record revenue growth cloud data platform",
+    top_k=5,
+    category="AI_ML",            # article category
+    industry_std="CLOUD_COMPUTING",  # company industry (independent filter)
+    date_from="2023-06-01",
+    date_to="2024-12-31",
+    min_arr=1_000_000_000,       # inclusive
+)
+# [('ART0563', 0.61), ('ART0522', 0.57), ...]
+```
+
+Filters can be used alone or combined; with no filters the search covers every
+silver article. `category` and `industry_std` are separate filters: the AI export
+uses "category OR industry", while here each one is explicit.
+
+Note on the sample: some titles appear in several articles with different ids,
+dates and values (for example "MongoDB Expands into European Market" appears
+five times). Similarity search can return those as neighbours. They are
+different articles, so they are kept.
 
 ## Example queries
 
@@ -215,7 +267,7 @@ SELECT * FROM ops.unmatched_companies ORDER BY article_count DESC;
 python -m pytest -q
 ```
 
-Current suite: **202 tests**, all passing. Tests use temporary buckets, so they do
+Current suite: **209 tests**, all passing. Tests use temporary buckets, so they do
 not touch `D:\Temp\YipitDataBucket`.
 
 Coverage (measured with `pytest-cov`, which is in `requirements.txt`):
@@ -224,10 +276,10 @@ Coverage (measured with `pytest-cov`, which is in `requirements.txt`):
 python -m pytest --cov=src --cov-report=term-missing
 ```
 
-Total: **87%**. The lowest coverage is in `src/cli.py` (64%), where the
-`silver`, `gold`, `info` and `export-ai` commands are not exercised by tests, and
-in `src/build/ai_export.py`, where the real embedding model is not loaded in
-tests (a fake embedder is used).
+Total: **88%**. The only weak spot is `src/cli.py` (64%), where the `silver`,
+`gold`, `info` and `export-ai` commands are not exercised by tests. The embedding
+modules are tested with a fake embedder, so the real model is not loaded in
+tests.
 
 Per-file test commands and manual checks are in `docs/RUNNING.md`.
 
@@ -242,6 +294,8 @@ Per-file test commands and manual checks are in `docs/RUNNING.md`.
 │  │  ├─ bronze.py         # raw ingestion, lineage, file validation
 │  │  ├─ silver.py         # typed articles, incremental upsert
 │  │  ├─ gold.py           # dimensions, ARR fact, views, exports
+│  │  ├─ embeddings.py     # embedding model (all-MiniLM-L6-v2 via fastembed)
+│  │  ├─ semantic.py       # cosine similarity + hybrid filters, find_similar_articles
 │  │  ├─ ai_export.py      # ai_articles_enriched.csv with embeddings
 │  │  ├─ reference.py      # fingerprint of metadata and config
 │  │  └─ queries_helpers.py  # SQL for the build steps
@@ -261,8 +315,7 @@ Per-file test commands and manual checks are in `docs/RUNNING.md`.
 
 ## Next steps
 
-- Bonus: semantic search (`find_similar_articles`, cosine similarity, hybrid
-  DuckDB search, `top_similar_articles`).
-- Decide where the required CSVs go in the repository (see `CHECKLIST.md`).
+- Optional: store the embeddings in the warehouse so `find_similar_articles`
+  does not recompute them on every call.
 - Optional: Airflow and Docker, as the orchestration described in the Data
   Architecture document. They are not required by the assignment.
