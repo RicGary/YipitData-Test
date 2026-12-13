@@ -239,6 +239,7 @@ def test_ai_articles_filter(tmp_path: Path) -> None:
         ("TOO_NEW", "AI/ML", "Anthropic", "2025-01-01", "$100.0M"),
         ("ARR_NOT_ABOVE_50M", "AI/ML", "Anthropic", "2023-01-01", "$50.0M"),
         ("NOT_AI", "FinTech", "Stripe", "2023-01-01", "$100.0M"),
+        ("AI_AMBIGUOUS_COMPANY", "AI/ML", "The Boring Company / SpaceX", "2023-02-01", "$100.0M"),
     ]
     write_batch(
         batch,
@@ -255,7 +256,21 @@ def test_ai_articles_filter(tmp_path: Path) -> None:
     build_gold(bucket, metadata_path=meta)
 
     found = fetch(bucket, "SELECT article_id FROM gold.v_ai_articles")
-    assert sorted(found) == [("AI_BOUNDARY_END",), ("AI_CATEGORY",), ("AI_INDUSTRY",)]
+    assert sorted(found) == [
+        ("AI_AMBIGUOUS_COMPANY",),
+        ("AI_BOUNDARY_END",),
+        ("AI_CATEGORY",),
+        ("AI_INDUSTRY",),
+    ]
+    assert fetch(
+        bucket,
+        "SELECT article_id, company_name, company_key FROM gold.v_arr_observations "
+        "WHERE article_id = 'AI_AMBIGUOUS_COMPANY'",
+    ) == [("AI_AMBIGUOUS_COMPANY", "The Boring Company / SpaceX", None)]
+    assert fetch(
+        bucket,
+        "SELECT article_id FROM gold.v_arr_observations WHERE industry_std = 'AI_ML'",
+    ) == [("AI_INDUSTRY",)]
 
 
 def test_unmatched_companies(gold_bucket) -> None:

@@ -10,14 +10,21 @@ from src.config import bucket_paths
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 SCHEMA_VERSION = 5
 
+DERIVED_VIEWS = (
+    "gold.v_ai_articles",
+    "gold.v_arr_observations",
+    "gold.v_article_dates",
+    "gold.v_latest_arr_per_company",
+    "gold.v_quarterly_arr",
+)
+
 DERIVED_TABLES = (
     "silver.articles",
     "ops.article_quality",
     "ops.article_log",
+    "gold.dim_company",
     "gold.dim_article",
     "gold.fact_arr_observation",
-    "gold.latest_arr_per_company",
-    "gold.quarterly_arr",
     "ops.unmatched_companies",
     "ops.build_state",
 )
@@ -35,19 +42,27 @@ def connect(paths=None, read_only=False):
 
 
 def init_schemas(connection):
-    """Create/upgrade the local warehouse schema idempotently."""
-    ddl = SCHEMA_FILE.read_text(encoding="utf-8")
-    connection.execute(ddl)
+    """Create/upgrade the local warehouse schema idempotently.
+
+    The version check runs before the DDL: the DDL creates views over the
+    derived tables, and those views would fail against an older table layout.
+    On a version change, views are dropped first (DuckDB will not drop a table
+    that a view depends on), then the derived tables, then the DDL recreates
+    everything. Bronze and ops.load are never dropped.
+    """
+    connection.execute("CREATE SCHEMA IF NOT EXISTS ops")
+    connection.execute("CREATE TABLE IF NOT EXISTS ops.schema_version (version VARCHAR)")
 
     current = connection.execute(
         "SELECT max(TRY_CAST(version AS INTEGER)) FROM ops.schema_version"
     ).fetchall()[0][0]
     if current != SCHEMA_VERSION:
-        # Schema change: derived layers can be rebuilt from bronze, so
-        # drop/recreate them once. Bronze and ops.load are preserved.
+        for view in DERIVED_VIEWS:
+            connection.execute(f"DROP VIEW IF EXISTS {view}")
         for table in DERIVED_TABLES:
             connection.execute(f"DROP TABLE IF EXISTS {table}")
-        connection.execute(ddl)
+
+    connection.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
 
     # Keep exactly one version row; duplicated stale rows caused the migration
     # check to see an old version and drop derived tables on every call.

@@ -59,7 +59,8 @@ Views (not materialized, no CSV):
 | `gold.v_article_dates` | One article | Year, quarter, month from `published_date`. |
 | `gold.v_latest_arr_per_company` | One company | Most recent ARR observation. |
 | `gold.v_quarterly_arr` | One company and quarter | ARR per calendar quarter. |
-| `gold.v_ai_articles` | One article | AI filter used by the export. |
+| `gold.v_arr_observations` | One valid ARR observation | Article and company context for any filter (date, category, industry, threshold). Keeps ambiguous companies. |
+| `gold.v_ai_articles` | One article | AI filter used by the export, built on `v_arr_observations`. |
 
 Each modeled table is exported to its own CSV in the bucket (`bronze/`,
 `silver/`, `gold/`, `ops/`). The views are derived on demand, so they have no CSV.

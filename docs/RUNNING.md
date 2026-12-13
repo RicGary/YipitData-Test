@@ -7,9 +7,11 @@ run them from the repository root.
 
 ## 1. Setup
 
+Python 3.13 is required (the `fastembed` dependency has no wheel for 3.14 or 3.15).
+
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\activate
+py -3.13 -m venv venv
+.\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
@@ -33,6 +35,7 @@ $env:YIPIT_BUCKET = "D:\Temp\MyBucket"
 | `python main.py silver --full` | Full silver rebuild |
 | `python main.py gold` | Incremental gold build from existing silver |
 | `python main.py gold --full` | Full gold rebuild |
+| `python main.py export-ai` | Writes `gold/ai_articles_enriched.csv` with embeddings (loads the model; run after `run`) |
 | `python main.py info` | Shows bucket path, schemas and inbox files |
 | `python main.py --help` | Lists commands |
 
@@ -141,7 +144,14 @@ Run from the repository root:
 python -m pytest -q
 ```
 
-Current suite: **193 tests**.
+Current suite: **202 tests**. Coverage (`pytest-cov`, in `requirements.txt`):
+
+```powershell
+python -m pytest --cov=src --cov-report=term-missing
+```
+
+Measured total: 87%. Lowest: `src/cli.py` (64%) and `src/build/ai_export.py` (the
+real model is not loaded in tests).
 
 | Test file | Command | Covers |
 |---|---|---|
@@ -182,9 +192,12 @@ The bucket inbox contains ready-to-run batches:
 | `06_empty.csv` | header only; creates a load row, no articles |
 | `07_duplicate.csv` | same `article_id` twice; last source row wins |
 
-Running the pipeline with only these files (isolated temp bucket) yields:
-10 silver articles, 8 fact observations, 23 companies, 3 unmatched, and 2
-quarantined files with `.error.txt`.
+Files with a row that has no `article_id`, or fewer fields than the header, are
+rejected as a whole and moved to `landing/failed` with the row numbers in
+`.error.txt`.
+
+The totals of a run depend on everything in the bucket, so they are not fixed
+here. For the sample alone, see section 6.
 
 After a successful run, valid files are in `landing/archive/<run>/`; invalid
 files are in `landing/failed/`; `landing/processing/` is empty. If a run fails
@@ -396,15 +409,17 @@ python -c "import duckdb; c=duckdb.connect('D:/Temp/YipitDataBucket/warehouse/te
 
 | Check | Expected |
 |---|---|
-| Python tests | 193 passed |
+| Python tests | 202 passed |
 | Bronze rows | 750 |
 | Silver rows | 750 |
 | `ops.article_quality` rows | 750 |
 | `ops.article_log` rows | 750 (create/update keys + last_modified) |
 | `ops.load` rows | 2 (sentinel + sample) |
 | Schema version | 5 |
-| Gold companies | 25 |
-| Gold fact observations | 558 (3 with company_key NULL) |
+| Gold companies | 25 (16 not in metadata, plus the metadata companies) |
+| Gold fact observations (`gold.v_arr_observations`) | 558 (3 with company_key NULL, from `The Boring Company / SpaceX`) |
+| Observations by `industry_std` | AI_ML 85, DATA_ANALYTICS 170, CLOUD_COMPUTING 133, SAAS 55, CYBERSECURITY 52, FINTECH 44, NULL 19 (16 companies not in metadata + 3 ambiguous) |
+| AI export (`ai_articles_enriched.csv`) | 122 articles |
 | Gold latest / quarterly (views, on demand) | 25 / 307 |
 | Unmatched companies | 5 |
 | `arr_parse_status = VALID` (ops.article_quality) | 558 |
@@ -426,3 +441,7 @@ python -c "import duckdb; c=duckdb.connect('D:/Temp/YipitDataBucket/warehouse/te
 | `company metadata` not found | Run `python main.py seed` or pass a valid `metadata_path` |
 | PowerShell swallows `$` in a one-liner | Use a `.py` file or a here-string |
 | Tests cannot import `src` | Run from the repository root with `python -m pytest` |
+| File in `landing/failed` with `row(s) without article_id` | Fill in the `article_id` for the listed rows, then put the corrected file back in `inbox` |
+| File in `landing/failed` with `has fewer fields` | Fix the row so it has all 10 columns, then resend |
+| `pip install -r requirements.txt` fails on `onnxruntime` | Recreate the venv with Python 3.13 (`py -3.13 -m venv venv`) |
+| `export-ai` is slow the first time | The embedding model (about 90 MB) is downloaded once and cached |

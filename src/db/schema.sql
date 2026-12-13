@@ -176,21 +176,34 @@ CREATE TABLE IF NOT EXISTS gold.fact_arr_observation (
     update_key     BIGINT
 );
 
--- AI filter for the enriched export: ARR above $50M, published in 2022-2024, and
--- AI by article category or by company industry. Ambiguous companies have no
--- company_key and are left out because they cannot be attributed.
-CREATE OR REPLACE VIEW gold.v_ai_articles AS
+-- Every valid ARR observation with its article and company context, for any
+-- filter (date, category, industry, ARR threshold). Observations of ambiguous
+-- companies are kept: they have no company row, so company fields are NULL and
+-- company_name falls back to the raw name.
+CREATE OR REPLACE VIEW gold.v_arr_observations AS
 SELECT
-    a.article_id, a.title, c.company_name, a.published_date, a.category,
-    f.arr_usd, a.summary, a.url, c.industry, c.founded_year, c.headquarters,
-    c.employee_count, c.is_public, c.stock_ticker, a.company_age,
-    c.company_size_category
+    f.article_id, a.title,
+    COALESCE(c.company_name, s.company_name_raw) AS company_name,
+    f.company_key, a.published_date, a.category, f.arr_usd,
+    a.summary, a.url, c.industry, c.industry_std, c.founded_year,
+    c.headquarters, c.employee_count, c.is_public, c.stock_ticker,
+    a.company_age, c.company_size_category
 FROM gold.fact_arr_observation f
 JOIN gold.dim_article a ON a.article_id = f.article_id
-JOIN gold.dim_company c ON c.company_key = f.company_key
-WHERE (a.category = 'AI_ML' OR c.industry_std = 'AI_ML')
-  AND a.published_date BETWEEN DATE '2022-01-01' AND DATE '2024-12-31'
-  AND f.arr_usd > 50000000;
+JOIN silver.articles s ON s.article_id = f.article_id
+LEFT JOIN gold.dim_company c ON c.company_key = f.company_key;
+
+-- AI filter for the enriched export: ARR above $50M, published in 2022-2024, and
+-- AI by article category or by company industry (either one is enough).
+CREATE OR REPLACE VIEW gold.v_ai_articles AS
+SELECT
+    article_id, title, company_name, published_date, category, arr_usd,
+    summary, url, industry, founded_year, headquarters, employee_count,
+    is_public, stock_ticker, company_age, company_size_category
+FROM gold.v_arr_observations
+WHERE (category = 'AI_ML' OR industry_std = 'AI_ML')
+  AND published_date BETWEEN DATE '2022-01-01' AND DATE '2024-12-31'
+  AND arr_usd > 50000000;
 
 -- If this is more often use, materializing these views as tables could improve performance.
 CREATE OR REPLACE VIEW gold.v_latest_arr_per_company AS

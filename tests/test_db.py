@@ -1,7 +1,14 @@
+import re
 from pathlib import Path
 
 from src.config import Bucket
-from src.db.connection import connect, initialize_warehouse
+from src.db.connection import (
+    DERIVED_TABLES,
+    DERIVED_VIEWS,
+    SCHEMA_FILE,
+    connect,
+    initialize_warehouse,
+)
 
 
 def test_initialize_creates_database_and_schemas(tmp_path: Path) -> None:
@@ -62,6 +69,50 @@ def test_schema_version_drops_and_rebuilds_derived_tables(tmp_path: Path) -> Non
     assert "arr_parse_status" not in columns
     assert old_rows == 0
     assert version == [("5",)]
+
+
+def test_schema_version_rebuilds_dim_company_and_views(tmp_path: Path) -> None:
+    bucket = initialize_warehouse(Bucket(tmp_path / "bucket"))
+    connection = connect(bucket)
+    try:
+        connection.execute("DELETE FROM ops.schema_version")
+        connection.execute("INSERT INTO ops.schema_version VALUES ('4')")
+        connection.execute("DROP VIEW gold.v_ai_articles")
+        connection.execute("DROP TABLE gold.dim_company")
+        connection.execute(
+            "CREATE TABLE gold.dim_company (company_key VARCHAR, legacy_column INTEGER)"
+        )
+        connection.execute("INSERT INTO gold.dim_company VALUES ('old', 1)")
+    finally:
+        connection.close()
+
+    initialize_warehouse(bucket)
+
+    connection = connect(bucket, read_only=True)
+    try:
+        columns = [row[0] for row in connection.execute("DESCRIBE gold.dim_company").fetchall()]
+        rows = connection.execute("SELECT count(*) FROM gold.dim_company").fetchone()[0]
+        view_ok = connection.execute("SELECT count(*) FROM gold.v_ai_articles").fetchone()[0]
+    finally:
+        connection.close()
+
+    assert "legacy_column" not in columns
+    assert "company_size_category" in columns
+    assert rows == 0
+    assert view_ok == 0
+
+
+def test_derived_lists_match_schema() -> None:
+    ddl = SCHEMA_FILE.read_text(encoding="utf-8")
+    created = set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+\.\w+)", ddl))
+    views = set(re.findall(r"CREATE OR REPLACE VIEW (\w+\.\w+)", ddl))
+
+    assert set(DERIVED_TABLES) <= created
+    modeled = {
+        name for name in created if name.split(".")[0] in ("silver", "gold")
+    }
+    assert modeled <= set(DERIVED_TABLES)
+    assert set(DERIVED_VIEWS) == views
 
 
 def test_repeated_init_does_not_drop_derived_data(tmp_path: Path) -> None:

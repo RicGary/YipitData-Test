@@ -1,0 +1,26 @@
+company_key,company_name,is_in_metadata,industry,industry_std,founded_year,headquarters,employee_count,is_public,stock_ticker,company_size_category,metadata_issues
+airbnb,Airbnb,true,Data Analytics,DATA_ANALYTICS,1999,"London, UK",19967,false,,Medium,
+amazon-web-services,Amazon Web Services,true,SaaS,SAAS,2015,"Berlin, Germany",27826,false,,Medium,
+anthropic,Anthropic,true,FinTech,FINTECH,2006,"San Francisco, CA",43747,false,,Large,
+cloudflare,Cloudflare,true,Cybersecurity,CYBERSECURITY,1998,"Austin, TX",4422,false,CLOU,Small,PRIVATE_WITH_TICKER
+cohere,Cohere,false,,,,,,,,,
+confluent,Confluent,true,Cloud Computing,CLOUD_COMPUTING,1995,"London, UK",3884,false,,Small,
+databricks,Databricks,true,Data Analytics,DATA_ANALYTICS,2003,"Berlin, Germany",17962,true,DATA,Medium,
+datarobot,DataRobot,true,Cloud Computing,CLOUD_COMPUTING,2012,"New York, NY",23471,true,,Medium,PUBLIC_WITHOUT_TICKER
+elastic,Elastic,true,Cybersecurity,CYBERSECURITY,2016,"San Francisco, CA",24508,true,ELAS,Medium,
+google-deepmind,Google DeepMind,true,Data Analytics,DATA_ANALYTICS,2017,"Austin, TX",24274,false,,Medium,
+hugging-face,Hugging Face,false,,,,,,,,,
+meta-ai,Meta AI,true,Data Analytics,DATA_ANALYTICS,2001,"Seattle, WA",20240,true,,Medium,PUBLIC_WITHOUT_TICKER
+microsoft,Microsoft,true,Data Analytics,DATA_ANALYTICS,2018,"Austin, TX",48646,false,,Large,
+mistral-ai,Mistral AI,false,,,,,,,,,
+mongodb,MongoDB,true,SaaS,SAAS,2008,"Austin, TX",16952,false,MONG,Medium,PRIVATE_WITH_TICKER
+nvidia,NVIDIA,true,AI/ML,AI_ML,2017,"London, UK",22031,false,,Medium,
+openai,OpenAI,true,Data Analytics,DATA_ANALYTICS,2006,"Austin, TX",12793,false,OPEN,Medium,PRIVATE_WITH_TICKER
+palantir,Palantir,true,Cloud Computing,CLOUD_COMPUTING,2005,"Berlin, Germany",42306,true,,Large,PUBLIC_WITHOUT_TICKER
+perplexity-ai,Perplexity AI,false,,,,,,,,,
+scale-ai,Scale AI,true,AI/ML,AI_ML,2003,"Berlin, Germany",23379,false,,Medium,
+snowflake,Snowflake,true,Cloud Computing,CLOUD_COMPUTING,2012,"London, UK",49545,true,,Large,PUBLIC_WITHOUT_TICKER
+spacex,SpaceX,true,AI/ML,AI_ML,2016,"Berlin, Germany",31018,false,,Large,
+stripe,Stripe,true,Data Analytics,DATA_ANALYTICS,2002,"Seattle, WA",36348,true,STRI,Large,
+tesla,Tesla,true,Cloud Computing,CLOUD_COMPUTING,2008,"London, UK",5691,true,,Small,PUBLIC_WITHOUT_TICKER
+uber,Uber,true,FinTech,FINTECH,2015,"San Francisco, CA",10144,false,UBER,Medium,PRIVATE_WITH_TICKER
