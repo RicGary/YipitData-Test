@@ -45,10 +45,10 @@ Legend: `[x]` done · `[ ]` pending · `[!]` partial / decision needed
 - [x] **Test coverage measured:** `python -m pytest --cov=src` → 88% total.
   Lowest: `src/cli.py` (64%); `ai_export.py` and `semantic.py` are at 100% with a
   fake embedder (the real model is not loaded in tests).
-- [x] **Generated CSVs as deliverables:** copied to `outputs/` (not committed).
-  `ai_articles_enriched.csv` at the top, the modeled tables in `bronze/`,
-  `silver/`, `gold/`, `ops/`. Refresh steps in README. Regenerated from the
-  current code on 2026-12-12.
+- [x] **Generated CSVs as deliverables:** copied to `outputs/` and versioned
+  with the code. `ai_articles_enriched.csv` at the top, the modeled tables in
+  `bronze/`, `silver/`, `gold/`, `ops/`. Refresh steps in README. Regenerated
+  from the current code on 2026-12-12.
 
 ---
 

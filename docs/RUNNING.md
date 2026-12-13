@@ -420,9 +420,9 @@ python -c "import duckdb; c=duckdb.connect('D:/Temp/YipitDataBucket/warehouse/te
 | `ops.article_log` rows | 750 (create/update keys + last_modified) |
 | `ops.load` rows | 2 (sentinel + sample) |
 | Schema version | 5 |
-| Gold companies | 25 (16 not in metadata, plus the metadata companies) |
+| Gold companies | 25 (21 from metadata + 4 not in metadata) |
 | Gold fact observations (`gold.v_arr_observations`) | 558 (3 with company_key NULL, from `The Boring Company / SpaceX`) |
-| Observations by `industry_std` | AI_ML 85, DATA_ANALYTICS 170, CLOUD_COMPUTING 133, SAAS 55, CYBERSECURITY 52, FINTECH 44, NULL 19 (16 companies not in metadata + 3 ambiguous) |
+| Observations by `industry_std` | AI_ML 85, DATA_ANALYTICS 170, CLOUD_COMPUTING 133, SAAS 55, CYBERSECURITY 52, FINTECH 44, NULL 19 (16 observations from 4 companies not in metadata + 3 ambiguous) |
 | AI export (`ai_articles_enriched.csv`) | 122 articles |
 | Gold latest / quarterly (views, on demand) | 25 / 307 |
 | Unmatched companies | 5 |

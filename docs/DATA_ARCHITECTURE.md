@@ -266,8 +266,11 @@ Consequences to keep in mind:
 - An article with **valid ARR but invalid date** is the most important case. Its
   value is real, but it cannot be placed in time, so it appears in silver and in
   `ops.article_quality` and nowhere else in gold.
-- Ambiguous companies stay in the fact so the ARR is not lost. Joins that need a
-  company (for example `gold.v_ai_articles`) exclude them.
+- Ambiguous companies stay in the fact so the ARR is not lost.
+  `gold.v_arr_observations` keeps them with NULL company fields and the raw
+  company name, and `gold.v_ai_articles` is built on that view. Their articles
+  therefore enter the AI export when they match the rules (the
+  `AI_AMBIGUOUS_COMPANY` test covers this).
 
 ### 7.3 Duplicates
 

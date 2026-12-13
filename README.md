@@ -222,7 +222,7 @@ JOIN silver.articles s ON s.article_id = f.article_id
 JOIN gold.dim_article a ON a.article_id = f.article_id
 JOIN ops.article_log g ON g.article_id = f.article_id
 JOIN ops.load l ON l.load_key = COALESCE(NULLIF(g.update_key, 0), g.create_key)
-WHERE f.article_id = 'ART0001';
+WHERE f.article_id = 'ART0002';
 ```
 
 The full query, with the row number inside the file, is in
